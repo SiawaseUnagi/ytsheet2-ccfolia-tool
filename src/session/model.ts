@@ -85,7 +85,8 @@ function calculation(value: unknown): value is CalculationState {
         record(f) &&
         str(f.key, 500) &&
         str(f.name, 120) &&
-        (f.actual === undefined || str(f.actual, 120)),
+        (f.actual === undefined || str(f.actual, 120)) &&
+        (f.retired === undefined || typeof f.retired === "boolean"),
     ) &&
     value.choices.every(
       (c) =>

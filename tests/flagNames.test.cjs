@@ -6,6 +6,7 @@ const out = require('./compile.cjs')();
 const { validateFlagName, replaceFlagReferences, replaceStatusLabel, checkFlagRename } = require(path.join(out, 'calculation/flagNames.js'));
 const { renderRoll, TrackedPalette } = require(path.join(out, 'calculation/palette.js'));
 const { mountCalculationEditor } = require(path.join(out, 'calculation/ui.js'));
+const { canRemoveFlag } = require(path.join(out, 'calculation/flagCleanup.js'));
 const original = 'ウェポンバースト_補正';
 const status = [{ label: 'ウェポンバースト', value: '1', max: '1' }, { label: original, value: '1', max: '0' }];
 const reserved = label => ['HP', 'MP', 'CL', 'initiative', 'HPP'].includes(label);
@@ -86,12 +87,17 @@ function mount() {
       statuses = statuses.map(s => s.label === from ? { ...s, label: name } : s);
       palette.value = replaceFlagReferences(palette.value, from, name);
       return name;
+    },
+    removeFlag: (name, text) => {
+      if (!canRemoveFlag(name, statuses, [], text, reserved)) return false;
+      statuses = statuses.filter(row => row.label !== name);
+      return true;
     }, changed: () => {},
   });
   const boxes = walk(host, e => e.type === 'checkbox');
   const inputs = walk(host, e => e.type === 'text');
   const buttons = walk(host, e => e.textContent === '名前を適用');
-  return { host, palette, boxes, inputs, buttons, statuses: () => statuses, dispose: () => { dispose(); global.document = prior; } };
+  return { host, palette, boxes, inputs, buttons, modes: walk(host, e => e.tagName === 'select'), state: () => dispose.getState(), statuses: () => statuses, dispose: () => { dispose(); global.document = prior; } };
 }
 test('UI is collapsed by default; a shared alias updates both formulas and inputs', () => {
   const ui = mount();
@@ -126,5 +132,58 @@ test('choosing an alias before selecting creates only the short-name status', ()
     assert.equal(ui.statuses().length, 1);
     ui.boxes[0].checked = true; ui.boxes[0].onchange();
     assert.deepEqual(ui.statuses().map(s => s.label), ['ウェポンバースト', 'WB']);
+  } finally { ui.dispose(); }
+});
+const setMode = (mode, value) => { mode.value = value; mode.onchange(); };
+test('constant mode retires shared shortened flag only after its last selected use', () => {
+  const ui = mount();
+  try {
+    for (const checkbox of ui.boxes) { checkbox.checked = true; checkbox.onchange(); }
+    ui.inputs[0].value = 'WB'; ui.buttons[0].onclick();
+    setMode(ui.modes[0], 'constant');
+    assert.equal((ui.palette.value.match(/\{WB\}/g) || []).length, 1);
+    assert.ok(ui.statuses().some(row => row.label === 'WB'));
+    setMode(ui.modes[1], 'constant');
+    assert.doesNotMatch(ui.palette.value, /\{WB\}|:WB=|補正フラグ/);
+    assert.deepEqual(ui.statuses(), [{ label: 'ウェポンバースト', value: '1', max: '1' }]);
+    assert.deepEqual(ui.state().flags, [{ key: original, name: 'WB', retired: true }]);
+    assert.equal((ui.palette.value.match(/\+9 物理ダメージ/g) || []).length, 2);
+    setMode(ui.modes[0], 'toggle');
+    assert.ok(ui.statuses().some(row => row.label === 'WB'));
+    assert.equal((ui.palette.value.match(/:WB=1/g) || []).length, 1);
+    assert.equal((ui.palette.value.match(/:WB=0/g) || []).length, 1);
+    assert.equal((ui.palette.value.match(/\{WB\}/g) || []).length, 1);
+    assert.equal(ui.state().flags[0].retired, undefined);
+    setMode(ui.modes[0], 'constant');
+    ui.boxes[0].checked = false; ui.boxes[0].onchange();
+    assert.equal((ui.palette.value.match(/\+9 物理ダメージ/g) || []).length, 1);
+    ui.boxes[0].checked = true; ui.boxes[0].onchange();
+    assert.equal((ui.palette.value.match(/\+9 物理ダメージ/g) || []).length, 2);
+  } finally { ui.dispose(); }
+});
+test('constant mode also cleans up an unchecked previously flagged modifier', () => {
+  const ui = mount();
+  try {
+    ui.boxes[0].checked = true; ui.boxes[0].onchange();
+    ui.boxes[0].checked = false; ui.boxes[0].onchange();
+    assert.ok(ui.statuses().some(row => row.label === original));
+    setMode(ui.modes[0], 'constant');
+    assert.ok(!ui.statuses().some(row => row.label === original));
+    assert.doesNotMatch(ui.palette.value, /補正フラグ/);
+    assert.equal(ui.boxes[0].checked, false);
+  } finally { ui.dispose(); }
+});
+test('constant mode keeps switches and status still needed by a hand-edited formula', () => {
+  const ui = mount();
+  try {
+    ui.boxes[0].checked = true; ui.boxes[0].onchange();
+    const edited = ui.palette.value.replace(`{${original}}`, `{${original}}*11`);
+    assert.notEqual(edited, ui.palette.value);
+    ui.palette.value = edited; ui.palette.listeners.input();
+    setMode(ui.modes[0], 'constant');
+    assert.equal(ui.palette.value, edited);
+    assert.ok(ui.statuses().some(row => row.label === original));
+    assert.equal(ui.state().flags[0].retired, undefined);
+    assert.ok(walk(ui.host, e => e.textContent.includes('フラグは残しています')).length);
   } finally { ui.dispose(); }
 });

@@ -4,7 +4,8 @@ export function mountMainView(): void {
   if (!app) throw new Error("編集画面の配置先が見つかりません。");
   app.innerHTML = `<main style="max-width:1000px;margin:auto;padding:16px;font-family:sans-serif">
 <h1>ゆとシートⅡ→ココフォリア変換</h1>
-<label>ゆとシートURL<input id='url' placeholder='https://yutorize.work/ytsheet/ar2e/?id=...' style='width:100%;box-sizing:border-box;margin:4px 0 8px'/></label>
+<label>キャラクターシートURL<input id='url' placeholder='https://yutorize.work/ytsheet/ar2e/?id=...' aria-describedby='sheetSources' style='width:100%;box-sizing:border-box;margin:4px 0 8px'/></label>
+<p id='sheetSources' style='margin:0 0 8px;font-size:0.9em'>ゆとシートⅡ（yutorize.work）・アリアンストラテジーに対応しています。キャラクター個別のURL（?id=...）を入力してください。</p>
 <div style='display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 16px'>
   <button id='gen'>出力</button>
   <button id='copy'>ココフォリアJSONをコピー</button>

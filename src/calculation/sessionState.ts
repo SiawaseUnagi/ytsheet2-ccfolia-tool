@@ -4,7 +4,7 @@ import { ensureFlagCommands } from "./flagCommands";
 
 export type CalculationState = {
   version: 1;
-  flags: { key: string; name: string; actual?: string }[];
+  flags: { key: string; name: string; actual?: string; retired?: boolean }[];
   choices: { target: string; modifier: string; checked: boolean; toggle: boolean }[];
 };
 export const emptyCalculationState = (): CalculationState => ({

@@ -4,11 +4,11 @@ import { groupCalculationTargets } from "./groups";
 import { compatible, type Modifier, type RollTarget } from "./analysis";
 import { renderRoll, TrackedPalette, type PreparedPalette, type Selection } from "./palette";
 import { validateFlagName } from "./flagNames";
-import { ensureFlagCommands } from "./flagCommands";
+import { ensureFlagCommands, removeFlagCommands } from "./flagCommands";
 import { emptyCalculationState, locateSavedRanges, modifierKey, targetKey, type CalculationState, type CalculationEditor } from "./sessionState";
 
-type Hooks = { ensureFlag: (label: string) => string; renameFlag: (previous: string, requested: string) => string; changed: () => void };
-type FlagBinding = { name: string; actual?: string };
+type Hooks = { ensureFlag: (label: string, key: string, reactivating: boolean) => string; renameFlag: (previous: string, requested: string) => string; removeFlag: (label: string, palette: string, key: string) => boolean; changed: () => void };
+type FlagBinding = { name: string; actual?: string; retired?: boolean };
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag); node.textContent = text; return node;
 }
@@ -29,11 +29,37 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
   const bindings = new Map<string, FlagBinding>();
   for (const m of prepared.modifiers) if (!bindings.has(m.flag)) {
     const saved = initial.flags.find(f => f.key === m.flag);
-    bindings.set(m.flag, saved ? { name: saved.name, actual: saved.actual } : { name: m.flag });
+    bindings.set(m.flag, saved ? { name: saved.name, actual: saved.actual, retired: saved.retired } : { name: m.flag });
   }
   const snapshots: CalculationState["choices"] = [];
   const defaultToggles = new Map(prepared.modifiers.map(m => [modifierKey(m, prepared.modifiers), m.conditional]));
   const views: { key: string; refresh: (force?: boolean) => void; rebuild: () => void; active: () => boolean }[] = [];
+  const pendingRetirement = new Set<string>();
+  const retireUnusedFlags = (): number => {
+    let retained = 0;
+    tracker.observe(palette.value);
+    for (const key of pendingRetirement) {
+      if (views.some(view => view.key === key && view.active())) continue;
+      const binding = bindings.get(key)!;
+      const name = binding.actual ?? binding.name;
+      const candidate = new TrackedPalette(tracker.text, tracker.ranges);
+      removeFlagCommands(candidate, prepared.modifiers.filter(m => m.flag === key).map(modifier => ({ modifier, flag: name })));
+      if (!hooks.removeFlag(name, candidate.text, key)) { retained++; continue; }
+      tracker.text = candidate.text;
+      tracker.ranges = candidate.ranges;
+      binding.name = name;
+      delete binding.actual;
+      binding.retired = true;
+      pendingRetirement.delete(key);
+    }
+    palette.value = tracker.text;
+    return retained;
+  };
+  const finishChange = (): number => {
+    const retained = retireUnusedFlags();
+    hooks.changed();
+    return retained;
+  };
   host.append(el("h3", "式に加える補正"));
   const checkControls: CheckChoiceControl[] = [];
   let refreshBulkControls: (force?: boolean) => void = () => {};
@@ -80,7 +106,11 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
       const selections = (ensure: boolean, member = 0): Selection[] => candidates.flatMap(modifier => {
         const state = states.get(modifier.id)?.[member]; if (!state?.checked) return [];
         const binding = bindings.get(modifier.flag)!;
-        if (state.toggle && ensure) binding.actual = hooks.ensureFlag(binding.actual ?? binding.name);
+        if (state.toggle && ensure) {
+          binding.actual = hooks.ensureFlag(binding.actual ?? binding.name, modifier.flag, !!binding.retired);
+          delete binding.retired;
+          pendingRetirement.delete(modifier.flag);
+        }
         return [{ modifier, flag: state.toggle ? binding.actual ?? binding.name : undefined }];
       });
       const refreshPreview = () => {
@@ -98,10 +128,12 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
         });
         ensureFlagCommands(tracker, selected.flat());
         palette.value = tracker.text;
+        const retained = retireUnusedFlags();
         refreshPreview();
         message.textContent = protectedCount
           ? `手編集した${protectedCount}行は上書きしていません。必要な部分だけ候補式から反映してください。`
           : "補正を反映しました。";
+        if (retained) message.textContent += " ほかの式や手編集した項目で使われているフラグは残しています。";
         for (const view of views) view.refresh(); refreshBulkControls(); hooks.changed();
       };
       if (!candidates.length) card.append(el("p", "読み取れた補正候補はありません。必要な補正はチャットパレットで追加できます。"));
@@ -126,6 +158,7 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
         };
         const setToggle = (toggle: boolean) => {
           memberStates.forEach(s => { s.toggle = toggle; });
+          if (!toggle) pendingRetirement.add(modifier.flag);
           refreshControl();
         };
         const getFlagName = () => binding.actual ?? binding.name;
@@ -137,7 +170,7 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
           setToggle: toggle => {
             setToggle(toggle);
             if (memberStates.some(s => s.checked)) rebuild();
-            else { refreshBulkControls(); hooks.changed(); }
+            else { refreshBulkControls(); finishChange(); }
           },
         });
         const refreshControl = (force = false) => {
@@ -150,7 +183,7 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
         if (target.attack === "weapon" && (modifier.attack === "melee" || modifier.attack === "ranged"))
           box.append(el("p", `${modifier.attack === "melee" ? "白兵" : "射撃"}攻撃専用です。この式を使う武器に適用できるか確認してください。`));
         if (target.kind === "check") checkControls.push({
-          modifier, states: memberStates, rebuild, setChecked, setToggle, getFlagName, renameFlag, changed: hooks.changed,
+          modifier, states: memberStates, rebuild, setChecked, setToggle, getFlagName, renameFlag, changed: finishChange,
         });
         checkbox.onchange = () => {
           setChecked(checkbox.checked);
@@ -175,6 +208,6 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
     host.append(review);
   }
   return Object.assign(() => palette.removeEventListener("input", onInput), {
-    getState: (): CalculationState => ({ version: 1, flags: [...bindings].filter(([key, value]) => value.actual !== undefined || value.name !== key).map(([key, value]) => ({ key, ...value })), choices: snapshots.filter(s => s.checked || s.toggle !== defaultToggles.get(s.modifier)).map(s => ({ ...s })) }),
+    getState: (): CalculationState => ({ version: 1, flags: [...bindings].filter(([key, value]) => value.actual !== undefined || value.name !== key || value.retired).map(([key, value]) => ({ key, ...value })), choices: snapshots.filter(s => s.checked || s.toggle !== defaultToggles.get(s.modifier)).map(s => ({ ...s })) }),
   });
 }

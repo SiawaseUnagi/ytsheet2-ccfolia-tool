@@ -7,6 +7,8 @@ import { statusToText, paramsToText } from "../editor/rows";
 import { buildPalette } from "./enhancements";
 import { parseYtsheet } from "../ytsheet/parseYtsheet";
 import { prepareCalculationPalette, TrackedPalette } from "../calculation/palette";
+import { removeFlagCommands } from "../calculation/flagCommands";
+import { canRemoveFlag } from "../calculation/flagCleanup";
 import { createDefaultCalculationState } from "../calculation/defaults";
 import {
   applyCalculationState,
@@ -39,10 +41,10 @@ export function validateSheet(raw: Record<string, unknown>): void {
   }
   if (
     !String(raw.characterName ?? raw.pcName ?? "").trim() ||
-    (!Array.isArray(raw.skill) && raw.skillNum === undefined)
+    (!Array.isArray(raw.skill) && raw.skillNum === undefined && raw.skillsNum === undefined)
   )
     throw new Error("キャラ名またはスキル一覧を確認できません。");
-  for (const key of ["skillNum", "unitStatusNum"])
+  for (const key of ["skillsNum", "skillNum", "unitStatusNum"])
     if (raw[key] !== undefined) {
       const value = numericValue(raw[key]);
       if (value === undefined || !Number.isInteger(value) || value < 0 || value > 3000)
@@ -118,7 +120,13 @@ export class SheetGenerator {
       );
     const selected = applyCalculationState(this.prepared, calculation),
       tracker = new TrackedPalette(selected.text, selected.ranges);
+    const activeFlags = new Set(selected.targets.flatMap(t => selectionsFor(selected, t, calculation)).flatMap(s => s.flag ? [s.flag] : []));
+    const retired = (binding: CalculationState["flags"][number]): boolean =>
+      !!binding.retired && !activeFlags.has(binding.actual ?? binding.name);
     for (const binding of calculation.flags) {
+      // An unused alias is a preference for the next activation. It must not
+      // claim a new resource that now happens to use the same label.
+      if (retired(binding)) continue;
       const name = binding.actual ?? binding.name,
         row = status.find((s) => s.label === binding.key);
       if (row && row.max === "0" && binding.key !== name) {
@@ -130,12 +138,25 @@ export class SheetGenerator {
         tracker.renameFlag(binding.key, name);
       }
     }
+    for (const binding of calculation.flags) {
+      if (!retired(binding)) continue;
+      const name = binding.key;
+      const candidate = new TrackedPalette(tracker.text, tracker.ranges);
+      removeFlagCommands(candidate, selected.modifiers.filter(m => m.flag === binding.key).map(modifier => ({ modifier, flag: name })));
+      if (!canRemoveFlag(name, status, params, candidate.text, label =>
+        RESERVED_FLAG_LABELS.has(label) || this.resourcePlan.some(row => (row.label === label || row.label === binding.key) && row.kind !== "flag"),
+      )) continue;
+      tracker.text = candidate.text;
+      tracker.ranges = candidate.ranges;
+      const index = status.findIndex(row => row.label === name);
+      if (index >= 0) status.splice(index, 1);
+    }
     const prepared = { ...selected, text: tracker.text, ranges: tracker.ranges };
     const flags = new Set([
       ...prepared.targets
         .flatMap((t) => selectionsFor(prepared, t, calculation))
         .flatMap((s) => (s.flag ? [s.flag] : [])),
-      ...calculation.flags.flatMap((f) => (f.actual ? [f.actual] : [])),
+      ...calculation.flags.flatMap((f) => (f.actual && !f.retired ? [f.actual] : [])),
     ]);
     for (const name of flags) {
       const existing = status.find((s) => s.label === name);
@@ -170,7 +191,7 @@ export class SheetGenerator {
     for (const resource of this.resourcePlan) {
       const binding = calculation.flags.find((f) => f.key === resource.label),
         label =
-          resource.kind === "flag"
+          resource.kind === "flag" && (!binding || !retired(binding))
             ? (binding?.actual ?? binding?.name ?? resource.label)
             : resource.label;
       const row = status.find((s) => s.label === label);
