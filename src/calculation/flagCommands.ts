@@ -88,3 +88,41 @@ export function ensureFlagCommands(tracker: TrackedPalette, selections: Selectio
     }
   }
 }
+
+/** Remove only exact generated switches in their source blocks. A user's other
+ * commands remain visible, so callers can retain a flag that is still in use. */
+export function removeFlagCommands(tracker: TrackedPalette, selections: Selection[]): void {
+  const rows = linesOf(tracker.text), removed = new Set<number>();
+  for (const { modifier, flag } of selections) {
+    if (!flag) continue;
+    const commands = new Set([`:${flag}=1`, `:${flag}=0`]);
+    for (let index = 0; index < rows.length; index++) {
+      if (declarationMatches(rows[index].text, modifier)) {
+        let end = index + 1;
+        while (end < rows.length && rows[end].text !== "" && !rows[end].text.startsWith("### ") && !isDeclaration(rows[end].text)) end++;
+        for (let next = index + 1; next < end; next++)
+          if (commands.has(rows[next].text.trim())) removed.add(next);
+      }
+      if (rows[index].text === "### ■補正フラグ") {
+        for (let next = index + 1; next < rows.length && !rows[next].text.startsWith("### "); next++)
+          if (commands.has(rows[next].text.trim())) removed.add(next);
+      }
+    }
+  }
+  // Do not leave an empty generated controls section, or remove a section with notes.
+  for (let index = 0; index < rows.length; index++) if (rows[index].text === "### ■補正フラグ") {
+    let end = index + 1;
+    while (end < rows.length && !rows[end].text.startsWith("### ")) end++;
+    if (rows.slice(index + 1, end).every((row, offset) => removed.has(index + 1 + offset) || !row.text.trim()))
+      for (let next = index; next < end; next++) removed.add(next);
+  }
+  for (const index of [...removed].sort((a, b) => b - a)) {
+    const start = rows[index].start, end = Math.min(rows[index].end + 1, tracker.text.length), shift = end - start;
+    for (const range of tracker.ranges) {
+      if (range.edited) continue;
+      if (range.start >= end) { range.start -= shift; range.end -= shift; }
+      else if (range.end > start) range.edited = true;
+    }
+    tracker.text = tracker.text.slice(0, start) + tracker.text.slice(end);
+  }
+}

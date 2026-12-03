@@ -17,6 +17,7 @@ import {
   replaceStatusLabel,
 } from "./calculation/flagNames";
 import { mountCalculationEditor } from "./calculation/ui";
+import { removeUnusedFlagStatus } from "./calculation/flagCleanup";
 import {
   emptyCalculationState,
   type CalculationEditor,
@@ -58,18 +59,29 @@ function unique(values: string[]): string[] {
 function isCurrentConsumableLabel(label: string): boolean {
   return activeSource?.generator.isConsumable(label) ?? false;
 }
-function ensureCorrectionFlag(requested: string): string {
+function ensureCorrectionFlag(requested: string, key: string, reactivating: boolean): string {
   const input = area("statusEdit"),
     statuses = parseStatusText(input.value);
   const name = ensureFlag(
     statuses,
     parseParamsText(area("paramsEdit").value),
     requested,
-    isCurrentConsumableLabel,
+    label => isCurrentConsumableLabel(label) || (reactivating && label !== key &&
+      (activeSource?.generator.resourcePlan.some(row => row.label === label) ?? false)),
   );
   if (!parseStatusText(input.value).some((s) => s.label === name))
     input.value += `${input.value.trim() ? "\n" : ""}${name}\t0\t0`;
   return name;
+}
+function removeCorrectionFlag(label: string, palette: string, key: string): boolean {
+  const input = area("statusEdit");
+  const next = removeUnusedFlagStatus(input.value, area("paramsEdit").value, palette, label, name =>
+    BASE_STATUS_LABELS.includes(name) || name === "initiative" ||
+    (activeSource?.generator.resourcePlan.some(row => (row.label === name || row.label === key) && row.kind !== "flag") ?? false),
+  );
+  if (next === undefined) return false;
+  input.value = next;
+  return true;
 }
 function renameCorrectionFlag(previous: string, requested: string): string {
   const s = area("statusEdit"),
@@ -220,6 +232,7 @@ export const sessionBridge = {
       {
         ensureFlag: ensureCorrectionFlag,
         renameFlag: renameCorrectionFlag,
+        removeFlag: removeCorrectionFlag,
         changed: calculationChanged,
       },
       snapshot.calculation,
@@ -345,6 +358,7 @@ export const sessionBridge = {
       {
         ensureFlag: ensureCorrectionFlag,
         renameFlag: renameCorrectionFlag,
+        removeFlag: removeCorrectionFlag,
         changed: calculationChanged,
       },
       calculation,

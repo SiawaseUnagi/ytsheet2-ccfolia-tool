@@ -48,7 +48,7 @@ function parseSkills(raw: Record<string, unknown>): YtSkill[] {
       .filter((s) => s.name);
   }
 
-  const count = pick(raw, ["skillNum"], 0);
+  const count = pick(raw, ["skillsNum", "skillNum"], 0);
   const skills: YtSkill[] = [];
   for (let i = 1; i <= count; i++) {
     const name = getText(raw, `skill${i}Name`);
