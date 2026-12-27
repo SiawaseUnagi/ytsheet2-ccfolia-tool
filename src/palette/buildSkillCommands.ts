@@ -46,15 +46,88 @@ function extraInfo(skill: YtSkill): string {
   return parts.length ? ` ${parts.join(" ")}` : "";
 }
 
-function effectText(skill: YtSkill): string {
-  const effect = skill.displayEffect ?? (hasText(skill.effect) ? skill.effect : "");
-  const condition = skill.variant?.via.usage;
-  const additional = condition && hasText(condition) ? ` 併用条件：${condition}` : "";
-  return `${effect}${extraInfo(skill)}${additional}`.replace(/\s+/g, " ").trim();
+function displayedEffect(skill: YtSkill): string {
+  return skill.displayEffect ?? (hasText(skill.effect) ? skill.effect : "");
+}
+
+const compact = (s: string) => s.normalize("NFKC").replace(/\s/g, "").replace(/〜/g, "~");
+function samePartner(reference: string, name: string): boolean {
+  const ref = compact(reference),
+    actual = compact(name);
+  if (ref === actual) return true;
+  if (!ref.endsWith(":~~")) return false;
+  return actual === ref.slice(0, -3) || actual.startsWith(ref.slice(0, -2));
+}
+
+// Keep quoted effects and parenthetical examples whole, even when they contain periods.
+function sentences(effect: string): string[] {
+  const parts: string[] = [];
+  let depth = 0,
+    start = 0;
+  for (let i = 0; i < effect.length; i++) {
+    const ch = effect[i];
+    if ("「『（(".includes(ch)) depth++;
+    else if (depth && "」』）)".includes(ch)) depth--;
+    if (depth === 0 && ch === "。") {
+      parts.push(effect.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  if (start < effect.length) parts.push(effect.slice(start));
+  return parts;
+}
+
+// Only a complete affirmative sentence can repeat the declaration. A qualifier,
+// another skill, a prohibition or an instruction inside a quote must survive.
+function timingReferences(sentence: string): string[] {
+  const match =
+    /^(《[^《》]+》(?:(?:や|か|または|もしくは)《[^《》]+》)*)(?:(?:の使用)?と|を)同時に使用(?:する)?。?$/.exec(
+      compact(sentence),
+    );
+  return match ? [...sentence.matchAll(/《([^》]+)》/g)].map((m) => m[1].trim()) : [];
+}
+
+function declaration(skill: YtSkill, pairedWith?: string): string {
+  let timing = pairedWith ? "《" + pairedWith + "》" : skill.timing.trim();
+  const effect = displayedEffect(skill);
+  const parts = sentences(effect);
+  const refs = parts.map(timingReferences);
+  if (!timing || timing === "効果参照") {
+    const names = new Set(refs.flat());
+    if (names.size === 1) timing = "《" + [...names][0] + "》";
+  }
+  const partner = /^《([^《》]+)》$/.exec(timing)?.[1];
+  const body = parts.filter((_, i) => {
+    if (!partner || (!pairedWith && refs[i].length !== 1)) return true;
+    return !refs[i].some((name) => samePartner(name, partner));
+  });
+  if (pairedWith && body.length) {
+    const mark = "（《" + skill.name + "》適用済）";
+    // Keep any closing notes after the attribution, e.g. a separate GM instruction.
+    const change = body.findIndex((s) =>
+      /(?:変更|追加|書き換え|置き換え)(?:する|る)?。?$/.test(s.trim()),
+    );
+    const i = change < 0 ? body.length - 1 : change;
+    if (!effect.includes(mark)) body[i] = body[i].trimEnd().replace(/。?$/, (tail) => mark + tail);
+  }
+  const prefix = timingPhrase(timing);
+  return `${prefix}《${skill.name}》${skill.level}を使用。${body.join("").trim()}${extraInfo(skill)}`
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function castDeclaration(skill: YtSkill): string {
+  if (!skill.variant) return declaration(skill);
+  const { original, via } = skill.variant;
+  // One palette command, two chat lines. Only the resolved variant generates
+  // costs, checks and effect rolls. The original here is display-only.
+  const fields =
+    original.target !== skill.target || original.range !== skill.range ? extraInfo(skill) : "";
+  return [declaration(original), declaration(via, original.name) + fields].join("\\n");
 }
 
 function passiveLine(skill: YtSkill): string {
-  return `《${skill.name}》${skill.level} /${skill.timing || "―"}/${skill.judge || "―"}/${skill.target || "―"}/${skill.range || "―"}/${displayCost(skill)}/ ${effectText(skill)}`
+  return `《${skill.name}》${skill.level} /${skill.timing || "―"}/${skill.judge || "―"}/${skill.target || "―"}/${skill.range || "―"}/${displayCost(skill)}/ ${displayedEffect(skill)}${extraInfo(skill)}`
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -83,14 +156,12 @@ export function skillToLines(skill: YtSkill, custom: CustomCommandMap) {
   const checks = new Map<number, CheckFormula>();
   let effectsAfter = -1;
   const isPassive = /パッシブ/.test(skill.timing);
-  const body = effectText(skill);
 
   if (isPassive) {
     lines.push(passiveLine(skill));
   } else {
     const via = skill.variant?.via;
-    const prefix = (via ? `【《${via.name}》${via.level}併用】` : "") + timingPhrase(skill.timing);
-    lines.push(`${prefix}《${skill.name}》${skill.level}を使用。${body}`.trim());
+    lines.push(castDeclaration(skill));
     if (c?.use?.length) lines.push(...c.use);
     else lines.push(...resourceCommands(skill));
     if (via) {

@@ -10,7 +10,8 @@ export type YtSkill = {
   displayEffect?: string;
   usageChangedBy?: string;
   rewrite?: { own: string; handled: boolean };
-  variant?: { parent: number; via: YtSkill };
+  /** The original includes permanent changes, before this optional combination. */
+  variant?: { parent: number; original: YtSkill; via: YtSkill };
   timing: string;
   judge: string;
   target: string;

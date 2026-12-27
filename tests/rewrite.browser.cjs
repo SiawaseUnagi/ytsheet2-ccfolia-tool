@@ -72,10 +72,19 @@ async function verify(page) {
     return [lines.slice(i, end).join("\n")];
   });
   assert.equal(casts.length, 2, casts.join("\n\n"));
-  const normal = casts.find((b) => b.includes("100G"));
+  const normal = casts.find((b) => !b.includes("\\n"));
   const enhanced = casts.find((b) => b.includes("200G"));
   assert.ok(normal && enhanced && normal !== enhanced);
   assert.doesNotMatch(normal, /ダメージに\+1D|《スティミュラント》適用済/);
+  const parts = enhanced.split("\n")[0].split("\\n");
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0], normal.split("\n")[0]);
+  assert.match(parts[0], /^メジャーアクションで《オイントメント》1を使用。所持金を100G消費。/);
+  assert.match(
+    parts[1],
+    /^《オイントメント》と同時に《スティミュラント》1を使用。《オイントメント》の効果を「所持金を200G消費。/,
+  );
+  assert.doesNotMatch(enhanced, /【《スティミュラント》|《オイントメント》と同時に使用する。/);
   assert.match(enhanced, /ダメージに\+1D/);
   assert.equal(enhanced.split("（《スティミュラント》適用済）").length - 1, 1);
   const charges = (s) => s.split("\n").filter((line) => /^:所持金-\d+$/.test(line));

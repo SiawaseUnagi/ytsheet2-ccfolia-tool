@@ -1,3 +1,4 @@
+import { declaredVariant } from "../palette/document";
 import type { Modifier } from "./analysis";
 import type { Selection, TrackedPalette } from "./palette";
 
@@ -16,7 +17,10 @@ function declaredSkill(line: string): string | undefined {
   return /^《([^》]+)》\d+\s*\//.exec(line)?.[1];
 }
 function declarationMatches(line: string, modifier: Modifier): boolean {
-  if (modifier.level !== undefined) return declaredSkill(line) === modifier.source && (!modifier.variantName||line.startsWith(`【《${modifier.variantName}》`));
+  if (modifier.level !== undefined) {
+    if (declaredSkill(line) !== modifier.source) return false;
+    return !modifier.variantName || declaredVariant(line, modifier.source) === modifier.variantName;
+  }
   const used = line.indexOf("を使用。");
   if (used >= 0 && line.slice(0,used).includes("「"+modifier.source+"」の効果")) return true;
   if (used >= 0 && line.slice(0, used).endsWith(`で${modifier.source}`)) return true;

@@ -356,7 +356,7 @@ export function applyEffectRewrites(
       if (!source.optional) result[index] = updated;
       else {
         const via = result[source.index!];
-        result.push({ ...updated, variant: { parent: index, via } });
+        result.push({ ...updated, variant: { parent: index, original: result[index], via } });
       }
     }
   }

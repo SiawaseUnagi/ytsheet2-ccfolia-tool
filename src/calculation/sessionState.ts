@@ -1,3 +1,4 @@
+import { declaredVariant } from "../palette/document";
 import { compatible, type Modifier, type RollTarget } from "./analysis";
 import { renderRoll, TrackedPalette, type PreparedPalette, type Selection } from "./palette";
 import { ensureFlagCommands } from "./flagCommands";
@@ -136,7 +137,7 @@ export function locateSavedRanges(prepared: PreparedPalette, text: string): Prep
       }
       if (!text.trim()) skill = "";
       const name = /《([^》]+)》\d+を使用。/.exec(text)?.[1];
-      if (name) skill = name;
+      if (name) skill = name + "\0" + (declaredVariant(text, name) ?? "");
       const row = { text, scope: `${section}\0${skill}`, start };
       start += text.length + 1;
       return row;

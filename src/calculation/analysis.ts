@@ -185,6 +185,12 @@ function classify(prefix: string, full: string, preceding: string): Partial<Modi
     };
   }
   if (/ダメージ/.test(prefix)) {
+    // A damage trigger or damage type may precede a defence bonus or an
+    // enemy debuff. Only attach the number to damage itself or an explicit
+    // shared list such as 「ダメージと【物理防御力】に+2」.
+    const subject = prefix.replace(/[\s「」『』]/g, "");
+    if (!/ダメージ(?:ロール|の値|量)?(?:(?:と|や|、|,|および|及び)【[^】]+】)*$/.test(subject))
+      return null;
     if (/受ける|軽減|HPロス/.test(prefix) || /ダメージ軽減/.test(full)) return null;
     return {
       kinds: ["damage"],

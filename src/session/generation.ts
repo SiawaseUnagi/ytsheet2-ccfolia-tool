@@ -44,6 +44,16 @@ export function planSessionUpdate(
   // Earlier saves could keep a deselected flag in their generated baseline.
   // If the merged text still uses it by hand, preserve the original row.
   const aliases = new Set(old.calculation.flags.map((f) => f.actual).filter(Boolean));
+  // Old duration switches predate saved flag bindings. Protect them only if
+  // the merged document still references one, never merely because it existed.
+  if (old.generatorVersion !== GENERATOR_VERSION) {
+    const commands = new Set(old.base.palette.split(/\r?\n/).map((line) => line.trim()));
+    for (const row of old.base.statusEdit.split(/\r?\n/)) {
+      const [label, value, max] = splitRow(row);
+      if (label && value === "0" && max === "0" && commands.has(":" + label + "=1") && commands.has(":" + label + "=0"))
+        aliases.add(label);
+    }
+  }
   const labels = new Set([status.text, params.text].join("\n").split("\n").map((line) => splitRow(line)[0]));
   for (const row of old.working.statusEdit.split(/\r?\n/)) {
     const label = splitRow(row)[0];

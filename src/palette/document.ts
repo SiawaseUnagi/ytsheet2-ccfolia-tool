@@ -28,3 +28,12 @@ export function serializeSections(
   }
   return { text: rows.map((r) => r.text).join("\n"), warnings, document: { rows } };
 }
+
+/** Read only the paired declaration, never a reference inside the effect.
+ * Recognize the previous heading as well when restoring saved palettes. */
+export function declaredVariant(line: string, parent: string): string | undefined {
+  const old = /^【《([^》]+)》\d+併用】/.exec(line);
+  if (old) return old[1];
+  const pair = /\\n《([^》]+)》と同時に《([^》]+)》\d+を使用。/.exec(line);
+  return pair?.[1] === parent ? pair[2] : undefined;
+}

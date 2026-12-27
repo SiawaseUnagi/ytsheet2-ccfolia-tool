@@ -92,6 +92,14 @@ test("連携は二つの独立した宣言。コスト、発動回数、元の�
   const { text, status, r } = make([cast, via]);
   const blocks = text.split("\n\n").filter((b) => b.includes("《術》1を使用。"));
   assert.equal(blocks.length, 2);
+  const [normal, paired] = blocks.map((b) => b.split("\n")[0]);
+  assert.equal(paired.split("\\n").length, 2);
+  assert.equal(paired.split("\\n")[0], normal);
+  assert.equal(
+    paired.split("\\n")[1],
+    "《術》と同時に《連携》1を使用。《術》の効果を「フェイトを1点消費。対象のHPを3D点回復する」に変更する（《連携》適用済）。 対象：単体 射程：20m 使用条件：シナリオ1回",
+  );
+  assert.doesNotMatch(paired, /【《連携》|と同時に使用する。/);
   assert.match(blocks[0], /:MP-4\n:フェイト-3/);
   assert.match(blocks[0], /\(1\)D HP回復量/);
   assert.match(blocks[1], /:MP-6\n:フェイト-1\n:連携-1/);
@@ -242,8 +250,128 @@ test("本文の対象変更に連動する射程や対象欄は併用時だけ�
   const { skills, text } = make([cast, via]);
   assert.equal(skills[0].range, "20m");
   assert.equal(skills[2].range, "視界");
+  assert.equal(skills[2].effect, "対象に射撃攻撃を行う。");
+  const [normal, paired] = text.split("\n").filter((l) => l.includes("《射撃》1を使用。"));
+  assert.match(normal, /近くの対象に射撃攻撃を行う。 判定：命中判定 対象：単体 射程：20m$/);
+  assert.equal(paired.split("\\n")[0], normal);
   assert.match(
-    text,
-    /対象に射撃攻撃を行う（《広範囲》適用済）。 判定：命中判定 対象：場面 射程：視界/,
+    paired.split("\\n")[1],
+    /^《射撃》と同時に《広範囲》1を使用。《射撃》を「対象：場面」「射程：視界」に変更し、/,
   );
+  assert.match(paired, /判定：命中判定 対象：場面 射程：視界$/);
+});
+
+test("同時使用の宣言と重複する一文だけを除き、条件・引用・禁止・別の技は残す", () => {
+  const start = "《基本》2で取得可能。使用時に属性をひとつ選択せよ。";
+  const tail =
+    "フェイトを1点消費。《基本》と同時に使用している《別技》を選ぶ。「例。《基本》と同時に使用する。」を参照。《基本》と同時に使用することはできない。《他》と同時に使用する。";
+  const helper = entity("切替", start + "《基本：～～》と同時に使用する。" + tail, {
+    timing: "《基本》",
+  });
+  const { text, skills } = make([helper]);
+  assert.ok(text.includes("《基本》と同時に《切替》1を使用。" + start + tail));
+  assert.match(text, /:フェイト-1/);
+  assert.equal(skills[0].effect, helper.effect);
+});
+
+test("同時使用の短い表記と効果参照を整え、独自の使用タイミングでは説明を保つ", () => {
+  const { text } = make([
+    entity("基本", "元の効果。"),
+    entity("切替", "《基本》 と同時に 使用。後半。", { timing: "《基本》" }),
+    entity("併用", "前半。《基本》と同時に使用する。後半。", { timing: "効果参照" }),
+    entity("準備", "《基本》と同時に使用する。説明。", { timing: "セットアップ" }),
+  ]);
+  assert.match(text, /《基本》と同時に《切替》1を使用。後半。/);
+  assert.match(text, /《基本》と同時に《併用》1を使用。前半。後半。/);
+  assert.match(text, /セットアッププロセスで《準備》1を使用。《基本》と同時に使用する。説明。/);
+});
+
+test("二つの併用先を実名で出し分けて、適用済の後に補足を残す", () => {
+  const { text } = make([
+    entity("花", "効果A。"),
+    entity("月", "効果B。"),
+    entity(
+      "追加",
+      "《花》か《月》と同時に使用する。同時に使用したスキルの「効果」に「付随効果」を追加する。補足。",
+      { timing: "効果参照", lv: 2 },
+    ),
+  ]);
+  for (const [parent, body] of [
+    ["花", "効果A。"],
+    ["月", "効果B。"],
+  ]) {
+    const lines = text.split("\n").filter((l) => l.includes("《" + parent + "》1を使用。"));
+    assert.equal(lines.length, 2);
+    assert.ok(lines[0].includes(body));
+    assert.ok(
+      lines[1].startsWith(
+        lines[0] +
+          "\\n《" +
+          parent +
+          "》と同時に《追加》2を使用。同時に使用したスキルの「効果」に「付随効果」を追加する（《追加》適用済）。補足。",
+      ),
+    );
+  }
+});
+
+test("併用専用のフラグを対応する宣言の下だけに置き、解除時も他の行は変えない", () => {
+  const { TrackedPalette } = load("calculation/palette");
+  const { ensureFlagCommands, removeFlagCommands } = load("calculation/flagCommands");
+  const { locateSavedRanges } = load("calculation/sessionState");
+  const cast = entity("支度", "元の効果。", { judge: "魔術判定" });
+  const { text, mods, r } = make([
+    cast,
+    combo("炎", "支度", "《支度》の効果に「攻撃のダメージに+1Dする」を追加する。"),
+    combo("氷", "支度", "《支度》の効果に「攻撃のダメージに+2Dする」を追加する。"),
+  ]);
+  const modifier = mods.find((m) => m.variantName === "氷");
+  const selected = [{ modifier, flag: "氷用" }];
+  const t = new TrackedPalette(text, []);
+  ensureFlagCommands(t, selected);
+  assert.equal(t.text.split(":氷用=1").length - 1, 1);
+  assert.match(t.text, /\\n《支度》と同時に《氷》1を使用。.*\n:氷用=1\n:氷用=0/);
+  removeFlagCommands(t, selected);
+  assert.equal(t.text, text);
+  const restored = locateSavedRanges(r.prepared, text + "\n手書き");
+  assert.ok(restored.ranges.filter((f) => f.id.startsWith("skill-")).every((f) => !f.edited));
+  const legacy = new TrackedPalette(
+    "【《氷》1併用】メジャーアクションで《支度》1を使用。旧版。",
+    [],
+  );
+  ensureFlagCommands(legacy, selected);
+  assert.ok(legacy.text.endsWith("旧版。\n:氷用=1\n:氷用=0"));
+});
+
+test("旧版の持続フラグは更新で消し、手書きの式が使う欄と回数だけを保持する", () => {
+  const { g, raw, r } = make([
+    entity("範囲", "対象を範囲に変更する。メインプロセス終了まで持続する。"),
+    entity("範囲選択", "対象を範囲（選択）に変更する。メインプロセス終了まで持続する。", {
+      usage: "シーン2回",
+    }),
+  ]);
+  const base = {
+    ...r.fields,
+    statusEdit: r.fields.statusEdit + "\n範囲\t0\t0\n範囲選択_補正\t0\t0",
+    palette: r.fields.palette + "\n:範囲=1\n:範囲=0\n:範囲選択_補正=1\n:範囲選択_補正=0",
+  };
+  const old = {
+    key: g.key,
+    url,
+    raw,
+    useFormula: true,
+    base,
+    working: base,
+    calculation: r.calculation,
+  };
+  const updated = planSessionUpdate(old, raw);
+  assert.deepEqual(updated.conflicts, []);
+  assert.equal(updated.next.working.palette, r.fields.palette);
+  assert.equal(updated.next.working.statusEdit, r.fields.statusEdit);
+  const edited = { ...old, working: { ...base, palette: "2D+{範囲} 自分用\n" + base.palette } };
+  const retained = planSessionUpdate(edited, raw).next.working;
+  assert.match(retained.statusEdit, /^範囲\t0\t0$/m);
+  assert.match(retained.statusEdit, /^範囲選択\t2\t2$/m);
+  assert.doesNotMatch(retained.statusEdit, /範囲選択_補正/);
+  assert.ok(retained.palette.startsWith("2D+{範囲} 自分用\n"));
+  assert.doesNotMatch(retained.palette, /:範囲=|:範囲選択_補正=/);
 });

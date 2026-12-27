@@ -136,3 +136,63 @@ test("取得元、分類、同時使用、装備者の能力値を区別し、�
   assert.doesNotMatch(status, /消費|杖/);
   assert.match(text, /5D プロテクション/);
 });
+
+test("範囲・射程・持続時間だけでは補正を出さず、使用回数と実際のダメージ加算は残す", () => {
+  const { status, text, p } = build([
+    active(
+      "範囲変更",
+      "「対象：単体」を「対象：範囲（SL×2体）」に変更する。この効果はメインプロセス終了まで持続する。",
+    ),
+    active(
+      "範囲選択",
+      "対象を範囲（選択）に変更する。この効果はメインプロセス終了まで持続する。",
+      "―",
+      { lv: 3, usage: "シーンSL回" },
+    ),
+    active("射程変更", "射程を視界に変更する。この効果はシーン終了まで持続する。"),
+    active(
+      "範囲と威力",
+      "対象を範囲に変更する。武器攻撃のダメージに+2Dする。この効果はメインプロセス終了まで持続する。",
+    ),
+  ]);
+  assert.deepEqual([...p.flagNames], ["範囲と威力"]);
+  assert.doesNotMatch(status, /範囲変更|範囲選択_補正|射程変更/);
+  assert.doesNotMatch(text, /:(?:範囲変更|範囲選択_補正|射程変更)=/);
+  assert.match(status, /^範囲選択\t3\t3$/m);
+  assert.match(text, /:範囲選択-1/);
+  assert.match(text, /:範囲選択=max/);
+  assert.match(text, /\{範囲と威力\}/);
+});
+
+test("ダメージに対する防御力や命中後の弱体化は攻撃者のダメージに入れない", () => {
+  const { status, text, p } = build(
+    [
+      active("耐性", "武器攻撃の物理ダメージに対する【物理防御力】に+10する。"),
+      active("足止め", "HPダメージを与えた場合、対象の【行動値】【移動力】に-3する。"),
+      active(
+        "妨害",
+        "対象に武器攻撃を行う。HPダメージを与えた場合、対象が行なう回避判定に-1Dする。",
+      ),
+      active(
+        "追撃",
+        "攻撃のダメージに+3する。HPダメージを与えた場合、対象が行なうリアクションの判定に-2Dする。",
+      ),
+      active("攻防", "攻撃のダメージと【物理防御力】に+2する。"),
+    ],
+    {
+      armamentBodyName: "耐火服",
+      armamentBodyNote: "パッシブ。火の魔法ダメージに対する【魔法防御力】に+5する。",
+    },
+  );
+  assert.deepEqual(
+    p.modifiers.map((m) => [m.source, m.amount.fixed]),
+    [
+      ["追撃", "3"],
+      ["攻防", "2"],
+    ],
+  );
+  assert.doesNotMatch(status, /耐性|足止め|妨害|耐火服/);
+  assert.doesNotMatch(text, /\{(?:耐性|足止め|妨害|耐火服)\}/);
+  assert.match(text, /《妨害》5を使用。対象に武器攻撃を行う。/);
+  assert.ok(p.targets.some((t) => t.skillName === "妨害" && t.kind === "damage"));
+});

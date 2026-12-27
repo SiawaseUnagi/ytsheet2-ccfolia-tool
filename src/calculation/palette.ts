@@ -1,4 +1,4 @@
-import type { PaletteOutput, PaletteDocument } from "../palette/document";
+import { declaredVariant, type PaletteOutput, type PaletteDocument } from "../palette/document";
 import { ABILITIES } from "../palette/checks";
 import type { ParsedSheet } from "../ytsheet/types";
 import {
@@ -109,9 +109,12 @@ function prepareLegacyPalette(sheet: ParsedSheet, palette: string): PreparedPale
   const claimed = new Set<Row>();
   for (let index = 0; index < sheet.skills.length; index++) {
     const skill = sheet.skills[index];
-    if (/パッシブ|アイテム/.test(skill.timing)) continue;
+    if (skill.rewrite?.handled || /パッシブ|アイテム/.test(skill.timing)) continue;
     const declarations = rows.filter(
-      (row) => !claimed.has(row) && row.text.includes(`《${skill.name}》${skill.level}を使用。`),
+      (row) =>
+        !claimed.has(row) &&
+        declaredVariant(row.text, skill.name) === skill.variant?.via.name &&
+        row.text.includes(`《${skill.name}》${skill.level}を使用。`),
     );
     if (!declarations.length) continue;
     const rolls = skillRolls(skill, index, analysis.reviews),
