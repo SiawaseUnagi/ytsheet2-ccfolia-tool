@@ -1,9 +1,10 @@
+import { normalizeEffect } from "../calculation/expression";
 import { isOwnedGear } from "./ownedGear";
 import { itemFaces, itemRolls } from "./catalogCommands";
 import { catalogItem, usesCatalog } from "../catalog/context";
 import { inventoryRows } from "./tableRows";
 import { singleLineText } from "../utils/normalizeText";
-import { normalizeEffect } from "../calculation/expression";
+import { relevantBonus } from "../calculation/effectModifiers";
 import { readConsumableTable } from "./tableConsumables";
 
 export type InventoryEffect = { name: string; effect: string; count: number; counted: boolean };
@@ -12,9 +13,6 @@ export type InventoryEffects = {
   warnings: { source: string; reason: string; effect: string }[];
 };
 const keyOf = (name: string) => name.normalize("NFKC").trim();
-const relevant = (text: string) =>
-  /(?:ダメージ|回復|判定|ダイスロール)[^。]*に\s*[+\-]/.test(normalizeEffect(text));
-
 /** Read only the effect column of explicit five-column inventory rows, never names-only text or flavour. */
 export function readInventoryEffects(raw: Record<string, unknown>): InventoryEffects {
   const items = new Map<string, InventoryEffect>(),
@@ -42,7 +40,7 @@ export function readInventoryEffects(raw: Record<string, unknown>): InventoryEff
       continue;
     const countText = (cells[1] ?? "").normalize("NFKC"),
       key = keyOf(name);
-    if (!effect || !relevant(effect)) continue;
+    if (!effect || !relevantBonus(effect)) continue;
     if (
       cells.length !== 5 ||
       !name ||

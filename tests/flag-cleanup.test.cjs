@@ -104,7 +104,7 @@ test('an inactive retired binding does not claim or remove a source-defined cust
   const custom = { ...raw, unitStatusNum: '1', unitStatus1Label: '環境パッシブ', unitStatus1Value: '0' };
   const state = selectedState(custom), generated = generateSessionBase(custom, url, true, retiredState(state));
   assert.match(generated.fields.statusEdit, /環境パッシブ\t0\t0/);
-  assert.match(generated.fields.palette, /:環境パッシブ=1\n:環境パッシブ=0/);
+  assert.doesNotMatch(generated.fields.palette, /:環境パッシブ=/);
   assert.doesNotMatch(generated.fields.statusEdit, /ENV\t/);
   assert.equal(canRemoveFlag('ENV', [{ label: 'ENV', value: '0', max: '0' }], [], '', name => name === 'ENV'), false);
 });
@@ -124,4 +124,47 @@ test('nonboolean retirement markers are rejected by the v1 parser', () => {
   const snapshot = { key: generated.key, name: raw.characterName, url, raw, useFormula: true, savedAt: '2026-12-03T00:00:00Z', calculation: state, base: generated.fields, working: generated.fields };
   const file = fileFor(snapshot); file.current.calculation.flags[0].retired = 'yes';
   assert.throws(() => parseSaveFile(JSON.stringify(file)));
+});
+
+test('unused legacy aliases and duration phrases cannot create controls on their own', () => {
+  const initial = generateSessionBase(raw, url, true);
+  const old = selectedState();
+  old.choices = [];
+  const stale = generateSessionBase(raw, url, true, old);
+  assert.deepEqual(stale.fields, initial.fields);
+  assert.doesNotMatch(stale.fields.statusEdit, /(?:ENV|環境パッシブ)\t/);
+  assert.doesNotMatch(stale.fields.palette, /:(?:ENV|環境パッシブ)=/);
+  assert.ok(!stale.reset.has('ENV'));
+  const plain = generateSessionBase({...raw, skill:[{ ...raw.skill[0], timing:'メジャー', effect:'飛行状態になる。シーン終了まで持続する。' }]}, url, true);
+  assert.doesNotMatch(plain.fields.statusEdit, /環境パッシブ\t/);
+  assert.doesNotMatch(plain.fields.palette, /:環境パッシブ=/);
+});
+
+test('updating a protected roll does not recreate the unapplied candidate flag', () => {
+  const state = selectedState(), generated = generateSessionBase(raw, url, true, state);
+  const plain = generateSessionBase(raw, url, true);
+  const snapshot = {
+    key: generated.key, name: raw.characterName, url, raw, useFormula: true, savedAt: '2026-12-03T00:00:00Z',
+    generatorVersion: 'test', calculation: state, base: generated.fields,
+    working: { ...plain.fields, palette: plain.fields.palette + '\n2D+555 手編集' },
+  };
+  const plan = planSessionUpdate(snapshot, { ...raw, level: '4', hpTotal: '45' });
+  assert.doesNotMatch(plan.next.working.statusEdit, /(?:ENV|環境パッシブ)\t/);
+  assert.doesNotMatch(plan.next.working.palette, /:(?:ENV|環境パッシブ)=/);
+  assert.ok(plan.next.working.palette.endsWith('2D+555 手編集'));
+});
+
+test('updating a legacy alias needed by a manual formula preserves its source status', () => {
+  const state = selectedState(), generated = generateSessionBase(raw, url, true, state);
+  state.choices = [];
+  const plain = generateSessionBase(raw, url, true);
+  const before = { ...plain.fields, statusEdit: generated.fields.statusEdit };
+  const snapshot = {
+    key: generated.key, name: raw.characterName, url, raw, useFormula: true, savedAt: '2026-12-03T00:00:00Z',
+    generatorVersion: 'test', calculation: state, base: before,
+    working: { ...before, palette: before.palette + '\n2D+{ENV} 手編集' },
+  };
+  const plan = planSessionUpdate(snapshot, { ...raw, level: '4', hpTotal: '45' });
+  assert.match(plan.next.working.statusEdit, /ENV\t0\t0/);
+  assert.ok(plan.next.working.palette.endsWith('2D+{ENV} 手編集'));
 });

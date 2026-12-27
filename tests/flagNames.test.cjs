@@ -161,12 +161,13 @@ test('constant mode retires shared shortened flag only after its last selected u
     assert.equal((ui.palette.value.match(/\+9 物理ダメージ/g) || []).length, 2);
   } finally { ui.dispose(); }
 });
-test('constant mode also cleans up an unchecked previously flagged modifier', () => {
+test('unchecking the final use retires the flag immediately', () => {
   const ui = mount();
   try {
     ui.boxes[0].checked = true; ui.boxes[0].onchange();
     ui.boxes[0].checked = false; ui.boxes[0].onchange();
-    assert.ok(ui.statuses().some(row => row.label === original));
+    assert.ok(!ui.statuses().some(row => row.label === original));
+    assert.doesNotMatch(ui.palette.value, /補正フラグ/);
     setMode(ui.modes[0], 'constant');
     assert.ok(!ui.statuses().some(row => row.label === original));
     assert.doesNotMatch(ui.palette.value, /補正フラグ/);
@@ -185,5 +186,42 @@ test('constant mode keeps switches and status still needed by a hand-edited form
     assert.ok(ui.statuses().some(row => row.label === original));
     assert.equal(ui.state().flags[0].retired, undefined);
     assert.ok(walk(ui.host, e => e.textContent.includes('フラグは残しています')).length);
+  } finally { ui.dispose(); }
+});
+
+test('a protected manual formula gets only a candidate, no extra flag row or switches', () => {
+  const ui = mount();
+  try {
+    ui.palette.value = '2D+777 手動';
+    ui.palette.listeners.input();
+    ui.boxes[0].checked = true; ui.boxes[0].onchange();
+    assert.equal(ui.palette.value, '2D+777 手動');
+    assert.ok(!ui.statuses().some(row => row.label === original));
+    assert.ok(walk(ui.host, e => e.readOnly && e.value.includes(`{${original}}`)).length);
+  } finally { ui.dispose(); }
+});
+test('explicitly removing the last reference by hand retires only the generated switches and status', () => {
+  const ui = mount();
+  try {
+    ui.boxes[0].checked = true; ui.boxes[0].onchange();
+    ui.palette.value = ui.palette.value.replace(`{${original}}`, '1');
+    ui.palette.listeners.input(); ui.palette.listeners.change();
+    assert.ok(!ui.statuses().some(row => row.label === original));
+    assert.doesNotMatch(ui.palette.value, /補正フラグ/);
+    assert.ok(ui.palette.value.includes('1*(9)'));
+  } finally { ui.dispose(); }
+});
+test('pasting the suggested formula into a protected row activates the selected flag once', () => {
+  const ui = mount();
+  try {
+    ui.palette.value = '2D+777 手動';
+    ui.palette.listeners.input();
+    ui.boxes[0].checked = true; ui.boxes[0].onchange();
+    const preview = walk(ui.host, e => e.readOnly && e.value.includes(`{${original}}`))[0];
+    ui.palette.value = preview.value;
+    ui.palette.listeners.input(); ui.palette.listeners.change();
+    assert.equal(ui.statuses().filter(row => row.label === original).length, 1);
+    assert.ok(ui.palette.value.includes(`:${original}=1`));
+    assert.ok(ui.palette.value.includes(`:${original}=0`));
   } finally { ui.dispose(); }
 });

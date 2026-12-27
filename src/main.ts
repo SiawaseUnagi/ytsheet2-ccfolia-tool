@@ -60,25 +60,27 @@ function unique(values: string[]): string[] {
 function isCurrentConsumableLabel(label: string): boolean {
   return activeSource?.generator.isConsumable(label) ?? false;
 }
-function ensureCorrectionFlag(requested: string, key: string, reactivating: boolean): string {
+function ensureCorrectionFlag(requested: string, reuse: boolean, exact = false): string {
   const input = area("statusEdit"),
     statuses = parseStatusText(input.value);
+  const existing = new Set(statuses.map(s => s.label));
   const name = ensureFlag(
     statuses,
     parseParamsText(area("paramsEdit").value),
     requested,
-    label => isCurrentConsumableLabel(label) || (reactivating && label !== key &&
-      (activeSource?.generator.resourcePlan.some(row => row.label === label) ?? false)),
+    label => (existing.has(label) && (!reuse || label !== requested)) ||
+      (activeSource?.generator.resourcePlan.some(row => row.label === label) ?? false),
   );
-  if (!parseStatusText(input.value).some((s) => s.label === name))
+  if (exact && name !== requested) return "";
+  if (!existing.has(name))
     input.value += `${input.value.trim() ? "\n" : ""}${name}\t0\t0`;
   return name;
 }
-function removeCorrectionFlag(label: string, palette: string, key: string): boolean {
+function removeCorrectionFlag(label: string, palette: string): boolean {
   const input = area("statusEdit");
   const next = removeUnusedFlagStatus(input.value, area("paramsEdit").value, palette, label, name =>
     BASE_STATUS_LABELS.includes(name) || name === "initiative" ||
-    (activeSource?.generator.resourcePlan.some(row => (row.label === name || row.label === key) && row.kind !== "flag") ?? false),
+    (activeSource?.generator.resourcePlan.some(row => row.label === name) ?? false),
   );
   if (next === undefined) return false;
   input.value = next;
@@ -97,7 +99,7 @@ function renameCorrectionFlag(previous: string, requested: string): string {
     (label) =>
       BASE_STATUS_LABELS.includes(label) ||
       label === "initiative" ||
-      isCurrentConsumableLabel(label),
+      (activeSource?.generator.resourcePlan.some(row => row.label === label) ?? false),
   );
   s.value = replaceStatusLabel(s.value, previous, name);
   p.value = replaceFlagReferences(p.value, previous, name);
@@ -127,6 +129,12 @@ function calculationChanged(): void {
       activeSource.canonical = next.fields;
       activeSource.calculationKey = key;
     }
+  }
+  // Keep the generated preview in sync. A manually edited JSON field remains
+  // untouched until the user explicitly requests the normal copy operation.
+  if (latest && area("outjson").value === latest) {
+    latest = characterJson(workingFields());
+    area("outjson").value = latest;
   }
   refreshVariableHelpers();
 }

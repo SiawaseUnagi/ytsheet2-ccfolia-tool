@@ -1,3 +1,12 @@
+import {
+  effectModifier,
+  matchesEffect,
+  relevantBonus,
+  skillCategory,
+  type SupportRole,
+  type EffectScope,
+} from "./effectModifiers";
+import { supportRolls } from "./supportRolls";
 import { skillFlagName } from "../palette/skillResources";
 import { singleLineText } from "../utils/normalizeText";
 import { checkModifierNames, matchesCheckNames } from "./checkNames";
@@ -15,6 +24,12 @@ export type RollTarget = {
   base: Amount;
   suffix: string;
   skillName?: string;
+  supportRole?: SupportRole;
+  category?: string;
+  skillSource?: string;
+  skillTiming?: string;
+  skillJudge?: string;
+  recipient?: string;
   attack?: AttackKind;
   magic?: boolean;
   judge?: string;
@@ -28,6 +43,7 @@ export type Modifier = {
   effect: string;
   amount: Amount;
   kinds: RollKind[];
+  effectScope?: EffectScope;
   attack?: AttackKind;
   judge?: string;
   hitOnly?: boolean;
@@ -54,16 +70,27 @@ export function skillRolls(skill: YtSkill, index: number, reviews: Review[]): Ro
   if (/パッシブ|アイテム/.test(skill.timing)) return [];
   const targets: RollTarget[] = [];
   const attack = attackKind(skill);
-  const add = (kind: RollKind, base: Amount, suffix: string) => {
+  const category = skillCategory(skill);
+  const add = (kind: RollKind, base: Amount, suffix: string, supportRole?: SupportRole) => {
     targets.push({
       id: `skill-${index}-${kind}-${targets.length}`,
-      title: suffix === skill.name ? `《${skill.name}》` : `《${skill.name}》 ${suffix}`,
+      title: supportRole
+        ? `《${skill.name}》 ダメージ${supportRole === "reduction" ? "軽減" : "増加"}`
+        : suffix === skill.name
+          ? `《${skill.name}》`
+          : `《${skill.name}》 ${suffix}`,
       kind,
       base,
       suffix,
       skillName: skill.name,
       attack,
-      magic: /魔術/.test(skill.judge) || attack === "magic",
+      supportRole,
+      category,
+      skillSource: skill.source,
+      skillJudge: skill.judge,
+      skillTiming: skill.timing,
+      recipient: skill.target,
+      magic: /魔術/.test(category) || /魔術/.test(skill.judge) || (attack === "magic" && !category),
       attribute: /[〈<]([^〉>]+)[〉>]属性/.exec(suffix)?.[1],
     });
   };
@@ -113,33 +140,9 @@ export function skillRolls(skill: YtSkill, index: number, reviews: Review[]): Ro
   } else if (attack) {
     add("damage", { dice: "{攻撃ダイス}", fixed: "{攻撃力}" }, "{ダメージ属性}ダメージ");
   }
-  if (
-    !attack &&
-    targets.length === 0 &&
-    !/《[^》]+》の(?:「?効果|ダメージ)|効果を[^。]*変更|たとえば|例えば|一例/.test(effect)
-  ) {
-    const support: Amount[] = [];
-    for (const sentence of effect.split("。")) {
-      const match = /ダメージに\s*([+\-])\s*/.exec(sentence);
-      if (!match) continue;
-      const reduction =
-        match[1] === "-" && /ダメージ軽減|受けるダメージ|受ける[^。]*ダメージ/.test(effect);
-      const increase = match[1] === "+" && /ダメージ増加/.test(effect);
-      if (!reduction && !increase) continue;
-      const value = leadingAmount(sentence.slice(match.index + match[0].length), skill.level);
-      if (!value || !/^(?:点)?(?:する|させる|$)/.test(value.rest) || value.amount.dice === "0")
-        continue;
-      if (/^[-]/.test(value.amount.dice) || /^[-]/.test(value.amount.fixed)) continue;
-      support.push(value.amount);
-    }
-    if (support.length === 1) add("effect", support[0], skill.name);
-    else if (support.length > 1)
-      reviews.push({
-        source: skill.name,
-        reason: "効果のダイス式が複数あるため、どれを使うか確認してください。",
-        effect: skill.effect,
-      });
-  }
+  if (!attack && targets.length === 0)
+    for (const support of supportRolls(skill, reviews))
+      add("effect", support.amount, skill.name, support.role);
   if (
     /(?:HP|MP).*回復|回復.*(?:HP|MP)/.test(effect) &&
     targets.every((t) => t.kind !== "hpHeal" && t.kind !== "mpHeal" && t.kind !== "hpSet")
@@ -165,6 +168,8 @@ function classify(prefix: string, full: string, preceding: string): Partial<Modi
     return { kinds: ["check", "damage", "hpHeal", "mpHeal", "hpSet", "effect"], diceOnly: true };
   }
   if (/(?:あらゆる|すべての|全ての|すべて|全て|全)判定/.test(prefix)) return { kinds: ["check"] };
+  const effect = effectModifier(prefix, full, preceding);
+  if (effect !== undefined) return effect;
   if (/回復/.test(prefix) && /効果|回復量|回復/.test(prefix)) {
     if (/受ける|受けた|受けて/.test(prefix)) return null;
     const hp = /HP/.test(prefix),
@@ -183,7 +188,7 @@ function classify(prefix: string, full: string, preceding: string): Partial<Modi
       penetrationOnly: /貫通ダメージ.*有効/.test(full),
     };
   }
-  if (/判定/.test(prefix)) {
+  if (/判定|エネミー識別/.test(prefix)) {
     const names = checkModifierNames(prefix, preceding);
     if (!names.length) return null;
     const hitOnly = names.length === 1 && names[0] === "命中";
@@ -262,8 +267,9 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
   for (const source of sources) {
     if (source.skill && isBearUp(source.name)) continue;
     const full = normalizeEffect(`${source.effect} ${source.usage}`);
-    const relevant = /(?:ダメージ|回復|判定|ダイスロール)[^。]*に\s*[+\-]/.test(full);
-    if (!relevant) continue;
+    if (!relevantBonus(full)) continue;
+    const hasEffectRoll =
+      source.skill && skillRolls(source.skill, 0, []).some((t) => t.kind === "effect");
     if (/[{}\r\n]/.test(source.name)) {
       reviews.push({
         source: source.name,
@@ -273,6 +279,7 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
       continue;
     }
     if (
+      /「効果」[をに]「.*」(?:に変更|を追加)/.test(full) ||
       /(?:《[^》]+》の(?:「?効果|ダメージ)|「効果」)[^。]*(?:変更|追加)|効果を[^。]*変更/.test(full)
     ) {
       reviews.push({
@@ -284,7 +291,12 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
     }
     let found = false,
       offset = 0;
-    const normalized = normalizeEffect(source.effect);
+    const normalized = normalizeEffect(source.effect)
+      .replace(/\[(筋力|器用|敏捷|知力|感知|精神|幸運)\]/g, "[【$1】]")
+      .replace(
+        /(?:装備者|所持者|使用者|あなた)の(?=【(?:筋力|器用|敏捷|知力|感知|精神|幸運)】[\])点。し、,])/g,
+        "",
+      );
     for (const sentence of normalized.split("。")) {
       let clauseStart = 0;
       for (const m of sentence.matchAll(/に\s*([+\-])\s*/g)) {
@@ -295,6 +307,14 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
         clauseStart = sentence.length - parsed.rest.length;
         const type = classify(prefix, full, normalized.slice(0, offset));
         if (!type?.kinds) continue;
+        // The amount rolled by the support caster is not a second, automatic attack bonus.
+        if (
+          hasEffectRoll &&
+          type.kinds.includes("damage") &&
+          !type.effectScope &&
+          /ダメージ(?:ロール)?$/.test(prefix)
+        )
+          continue;
         if (
           type.kinds.some((kind) => kind === "hpHeal" || kind === "mpHeal") &&
           /ポーション|食料/.test(full) &&
@@ -354,6 +374,13 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
             conditionInText ||
             /ただし|以外|種別|専用の武器/.test(full);
         }
+        if (
+          type.effectScope &&
+          /直前|直後|同時に使用|消費する|場合|効果中|受けている|時に有効|選択した|ギルドメンバーを対象|対象にした|適用しない|使用可能|シーンに\d+回|シナリオに\d+回/.test(
+            full,
+          )
+        )
+          conditional = true;
         const limited = /(?:シーン|シナリオ|ラウンド).{0,12}回/.test(source.usage);
         const sameSkillName =
           source.origin === "inventory" && sheet.skills.some((skill) => skill.name === source.name);
@@ -388,8 +415,7 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
       }
       offset += sentence.length + 1;
     }
-    const hasEffectRoll =
-      source.skill && skillRolls(source.skill, 0, []).some((t) => t.kind === "effect");
+
     if (!found && !hasEffectRoll)
       reviews.push({
         source: source.name,
@@ -404,6 +430,7 @@ export function compatible(modifier: Modifier, target: RollTarget): boolean {
     target.attack ??
     (target.kind === "check" && /命中/.test(target.judge ?? "") ? "weapon" : undefined);
   if (!modifier.kinds.includes(target.kind)) return false;
+  if (modifier.effectScope && !matchesEffect(modifier.effectScope, target)) return false;
   if (modifier.attribute && modifier.attribute !== target.attribute) return false;
   if (modifier.onlySkill && modifier.onlySkill !== target.skillName) return false;
   if (modifier.magicOnly && !target.magic) return false;

@@ -81,6 +81,13 @@ function checkTarget(
 }
 /** Saved choices use the source ability label, independently of the display. */
 function preserveAbilityIdentity(target: RollTarget, judge: string): void {
+  // The identification in the effect is independent of the skill's own activation check.
+  if (/^エネミー識別判定(?:（|$)/.test(target.suffix)) {
+    target.judge = "エネミー識別判定";
+    target.title = `《${target.skillName}》 ${target.suffix}`;
+    target.attack = undefined;
+    return;
+  }
   const name = judge
     .replace(/[【】]/g, "")
     .replace(/判定$/, "")
@@ -151,7 +158,8 @@ function prepareLegacyPalette(sheet: ParsedSheet, palette: string): PreparedPale
         if (check) {
           preserveAbilityIdentity(check, skill.judge);
           checks++;
-          check.attribute = rolls.find((r) => r.kind === "damage")?.attribute;
+          if (check.judge !== "エネミー識別判定")
+            check.attribute = rolls.find((r) => r.kind === "damage")?.attribute;
           if (!attack && rolls.some((r) => r.kind !== "damage"))
             check.base.dice = check.base.dice.replace(/\+\{命中BD\}/g, "");
           rows[j] = { text: renderRoll(check), target: check };
@@ -290,7 +298,8 @@ function prepareDocument(sheet: ParsedSheet, document: PaletteDocument): Prepare
         preserveAbilityIdentity(target, skill.judge);
         checkNumber++;
         const rolls = rollsBySkill.get(source.skill!.index) ?? [];
-        target.attribute = rolls.find((r) => r.kind === "damage")?.attribute;
+        if (target.judge !== "エネミー識別判定")
+          target.attribute = rolls.find((r) => r.kind === "damage")?.attribute;
         if (!attack && rolls.some((r) => r.kind !== "damage"))
           target.base.dice = target.base.dice.replace(/\+\{命中BD\}/g, "");
       }

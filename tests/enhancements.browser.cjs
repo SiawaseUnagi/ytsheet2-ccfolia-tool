@@ -39,6 +39,8 @@ const raw={id:'autotest',characterName:'画面テスト',sheetURL:'https://yutor
   assert.equal(await allChecks.isChecked(),false);
   const bulkMode=bulkPanel.getByRole('combobox',{name:'全判定：セイクリッドダンスの加算方法',exact:true});
   assert.equal(await bulkMode.inputValue(),'toggle');
+  assert.doesNotMatch(text, /:セイクリッドダンス=/);
+  assert.doesNotMatch(status, /セイクリッドダンス\t/);
   await bulkMode.selectOption('constant');assert.equal(await allChecks.isChecked(),false);
   await bulkMode.selectOption('toggle');assert.equal(await allChecks.isChecked(),false);
   const bulkEffect=bulkPanel.locator('details[data-modifier-effect]');
@@ -54,6 +56,10 @@ const raw={id:'autotest',characterName:'画面テスト',sheetURL:'https://yutor
   await bulkName.fill('セイクリッドダンス');await bulkRename.getByText('名前を適用',{exact:true}).click();
   assert.equal(await checks.locator('input[aria-label="セイクリッドダンスの補正用変数名"]').first().inputValue(),'セイクリッドダンス');
   await allChecks.check();
+  const selected = await page.locator('#palette').inputValue();
+  assert.equal((selected.match(/:セイクリッドダンス=1/g)||[]).length,1);
+  assert.equal((selected.match(/:セイクリッドダンス=0/g)||[]).length,2);
+  assert.match(await page.locator('#statusEdit').inputValue(),/セイクリッドダンス\t0\t0/);
   const individualChecks=checks.locator('details[data-target-id] input[type="checkbox"]');
   assert.ok(await individualChecks.count()>10);assert.equal(await individualChecks.evaluateAll(nodes=>nodes.every(n=>n.checked)),true);
   const firstCheck=individualChecks.first();
@@ -61,12 +67,9 @@ const raw={id:'autotest',characterName:'画面テスト',sheetURL:'https://yutor
   await firstCheck.uncheck();assert.equal(await allChecks.evaluate(e=>e.indeterminate),true);
   await allChecks.click();await allChecks.uncheck();
   assert.equal(await individualChecks.evaluateAll(nodes=>nodes.every(n=>!n.checked)),true);
-  // Formulas return to their original values; the newly added local off control remains.
-  const retained=text.replace(':セイクリッドダンス=1\n',':セイクリッドダンス=1\n:セイクリッドダンス=0\n');
-  assert.equal(await page.locator('#palette').inputValue(),retained);
-  assert.equal((retained.match(/:セイクリッドダンス=1/g)||[]).length,1);
-  assert.equal((retained.match(/:セイクリッドダンス=0/g)||[]).length,2);
-  text=retained;
+  // The last unchecked roll no longer needs local controls or a scene reset.
+  assert.equal(await page.locator('#palette').inputValue(),text);
+  assert.doesNotMatch(await page.locator('#statusEdit').inputValue(), /セイクリッドダンス\t/);
   await page.locator('#checkVariables').click();assert.match(await page.locator('#validationResults').innerText(),/ダメージ属性/);
   text=text.replace('//ダメージ属性=〈〉属性魔法\n','');await page.locator('#palette').fill(text);
   await page.locator('#copyBottom').click();const exported=JSON.parse(await page.evaluate(()=>navigator.clipboard.readText()));assert.equal(exported.data.commands,text);

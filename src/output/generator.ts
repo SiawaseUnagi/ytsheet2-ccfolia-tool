@@ -6,16 +6,13 @@ import { metadataOnly } from "../ccfolia/serialization";
 import { statusToText, paramsToText } from "../editor/rows";
 import { buildPalette } from "./enhancements";
 import { parseYtsheet } from "../ytsheet/parseYtsheet";
-import { prepareCalculationPalette, TrackedPalette } from "../calculation/palette";
-import { removeFlagCommands } from "../calculation/flagCommands";
-import { canRemoveFlag } from "../calculation/flagCleanup";
+import { prepareCalculationPalette } from "../calculation/palette";
 import { createDefaultCalculationState } from "../calculation/defaults";
 import {
   applyCalculationState,
   emptyCalculationState,
   modifierKey,
   targetKey,
-  selectionsFor,
   type CalculationState,
 } from "../calculation/sessionState";
 import { assertSheetIdentity, type Fields } from "../session/model";
@@ -99,7 +96,7 @@ export class SheetGenerator {
     const status = statusRows(this.resourcePlan),
       params = useFormula ? this.formula : this.fixed;
     const state = createDefaultCalculationState(this.prepared, (name) =>
-      ensureFlag(status, params, name, (label) => this.isConsumable(label)),
+      ensureFlag(status, params, name, (label) => this.resourcePlan.some((r) => r.label === label)),
     );
     return this.render(useFormula, state);
   }
@@ -118,46 +115,10 @@ export class SheetGenerator {
       warnings.push(
         "前回選んだ補正の一部は、スキルの削除・改名・効果変更などで対応が確定しないため、再選択が必要です。",
       );
-    const selected = applyCalculationState(this.prepared, calculation),
-      tracker = new TrackedPalette(selected.text, selected.ranges);
-    const activeFlags = new Set(selected.targets.flatMap(t => selectionsFor(selected, t, calculation)).flatMap(s => s.flag ? [s.flag] : []));
-    const retired = (binding: CalculationState["flags"][number]): boolean =>
-      !!binding.retired && !activeFlags.has(binding.actual ?? binding.name);
-    for (const binding of calculation.flags) {
-      // An unused alias is a preference for the next activation. It must not
-      // claim a new resource that now happens to use the same label.
-      if (retired(binding)) continue;
-      const name = binding.actual ?? binding.name,
-        row = status.find((s) => s.label === binding.key);
-      if (row && row.max === "0" && binding.key !== name) {
-        if (status.some((s) => s.label === name) || params.some((p) => p.label === name))
-          throw new Error(
-            `短縮名「${name}」が新しい項目と重複しています。補正用の名前を変更してください。`,
-          );
-        row.label = name;
-        tracker.renameFlag(binding.key, name);
-      }
-    }
-    for (const binding of calculation.flags) {
-      if (!retired(binding)) continue;
-      const name = binding.key;
-      const candidate = new TrackedPalette(tracker.text, tracker.ranges);
-      removeFlagCommands(candidate, selected.modifiers.filter(m => m.flag === binding.key).map(modifier => ({ modifier, flag: name })));
-      if (!canRemoveFlag(name, status, params, candidate.text, label =>
-        RESERVED_FLAG_LABELS.has(label) || this.resourcePlan.some(row => (row.label === label || row.label === binding.key) && row.kind !== "flag"),
-      )) continue;
-      tracker.text = candidate.text;
-      tracker.ranges = candidate.ranges;
-      const index = status.findIndex(row => row.label === name);
-      if (index >= 0) status.splice(index, 1);
-    }
-    const prepared = { ...selected, text: tracker.text, ranges: tracker.ranges };
-    const flags = new Set([
-      ...prepared.targets
-        .flatMap((t) => selectionsFor(prepared, t, calculation))
-        .flatMap((s) => (s.flag ? [s.flag] : [])),
-      ...calculation.flags.flatMap((f) => (f.actual && !f.retired ? [f.actual] : [])),
-    ]);
+    const prepared = applyCalculationState(this.prepared, calculation);
+    // An alias is a saved preference. Only a reference in a rendered roll
+    // needs its own row, including when restoring older selection states.
+    const flags = prepared.flagNames;
     for (const name of flags) {
       const existing = status.find((s) => s.label === name);
       if (
@@ -189,11 +150,7 @@ export class SheetGenerator {
     };
     const reset = new Map<string, string[]>();
     for (const resource of this.resourcePlan) {
-      const binding = calculation.flags.find((f) => f.key === resource.label),
-        label =
-          resource.kind === "flag" && (!binding || !retired(binding))
-            ? (binding?.actual ?? binding?.name ?? resource.label)
-            : resource.label;
+      const label = resource.label;
       const row = status.find((s) => s.label === label);
       if (!row) continue;
       if (resource.reset === "maximum") reset.set(label, [label, row.max, row.max]);

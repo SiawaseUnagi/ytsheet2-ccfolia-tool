@@ -1,7 +1,7 @@
 import type { ParsedSheet, CustomCommandMap } from "../ytsheet/types";
 import { safeNumber } from "../utils/safeNumber";
 import { singleLineText } from "../utils/normalizeText";
-import { isToggleSkill, skillFlagName, resourceCommands } from "../palette/skillResources";
+import { resourceCommands } from "../palette/skillResources";
 import { detectUsageLimit } from "../palette/detectUsageLimit";
 import { ALL_CONSUMABLES, consumableCount, detectRiryokufu } from "../items/consumables";
 import { plainItemRaw, readConsumableTable, matchesConsumable } from "../items/tableConsumables";
@@ -84,7 +84,6 @@ export function buildStatusPlan(sheet: ParsedSheet, custom: CustomCommandMap = {
   for (const skill of sheet.skills) {
     const limit = detectUsageLimit(skill);
     if (limit) add(skill.usesLabel ?? skill.name, limit.max, limit.max, "uses", "maximum");
-    if (isToggleSkill(skill)) add(skillFlagName(skill), 0, 0, "flag", "zero");
   }
   for (const item of Object.values(custom))
     if (item.status)

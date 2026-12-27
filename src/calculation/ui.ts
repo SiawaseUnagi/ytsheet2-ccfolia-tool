@@ -1,5 +1,5 @@
 import { mountModifierSettings } from "./modifierSettings";
-import { mountBulkCheckControls, type CheckChoiceControl } from "./bulkChecks";
+import { mountBulkCheckControls, setAllCheckChoices, setAllCheckModes, type CheckChoiceControl } from "./bulkChecks";
 import { groupCalculationTargets } from "./groups";
 import { compatible, type Modifier, type RollTarget } from "./analysis";
 import { renderRoll, TrackedPalette, type PreparedPalette, type Selection } from "./palette";
@@ -7,7 +7,7 @@ import { validateFlagName } from "./flagNames";
 import { ensureFlagCommands, removeFlagCommands } from "./flagCommands";
 import { emptyCalculationState, locateSavedRanges, modifierKey, targetKey, type CalculationState, type CalculationEditor } from "./sessionState";
 
-type Hooks = { ensureFlag: (label: string, key: string, reactivating: boolean) => string; renameFlag: (previous: string, requested: string) => string; removeFlag: (label: string, palette: string, key: string) => boolean; changed: () => void };
+type Hooks = { ensureFlag: (label: string, reuse: boolean, exact?: boolean) => string; renameFlag: (previous: string, requested: string) => string; removeFlag: (label: string, palette: string) => boolean; changed: () => void };
 type FlagBinding = { name: string; actual?: string; retired?: boolean };
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag); node.textContent = text; return node;
@@ -39,12 +39,16 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
     let retained = 0;
     tracker.observe(palette.value);
     for (const key of pendingRetirement) {
-      if (views.some(view => view.key === key && view.active())) continue;
       const binding = bindings.get(key)!;
-      const name = binding.actual ?? binding.name;
+      if (!binding.actual) { pendingRetirement.delete(key); continue; }
+      const name = binding.actual;
+      if (tracker.text.includes(`{${name}}`) && views.some(view => view.key === key && view.active())) {
+        pendingRetirement.delete(key);
+        continue;
+      }
       const candidate = new TrackedPalette(tracker.text, tracker.ranges);
       removeFlagCommands(candidate, prepared.modifiers.filter(m => m.flag === key).map(modifier => ({ modifier, flag: name })));
-      if (!hooks.removeFlag(name, candidate.text, key)) { retained++; continue; }
+      if (!hooks.removeFlag(name, candidate.text)) { retained++; continue; }
       tracker.text = candidate.text;
       tracker.ranges = candidate.ranges;
       binding.name = name;
@@ -61,7 +65,10 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
     return retained;
   };
   host.append(el("h3", "式に加える補正"));
-  const checkControls: CheckChoiceControl[] = [];
+  const checkControls: (CheckChoiceControl & {target: RollTarget})[] = [];
+  // Only explicit edits in a common check propagate to the corresponding skill
+  // rows. Keep each row's original threshold, attack scope, base and save key.
+  const checkName = (t: RollTarget) => (t.judge || t.suffix).replace(/[【】\s]/g,"").replace(/[（(].*$/, "").replace(/(?:の)?判定$/, "");
   let refreshBulkControls: (force?: boolean) => void = () => {};
   const renameBinding = (modifier: Modifier, requested: string): string => {
     const binding = bindings.get(modifier.flag)!;
@@ -92,6 +99,8 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
     if (!targets.length) continue;
     const linkedGroups = groupCalculationTargets(targets, prepared.modifiers);
     const outer = el("details"); outer.open = false; outer.append(el("summary", `${group.name}（${linkedGroups.length}項目）`));
+    if (group.name === "判定" && targets.some(t=>t.skillName))
+      outer.append(el("p", "共通の判定で補正を変更すると、スキルの下にある同じ判定にも反映します。《スキル名》の欄では、そのスキルだけ調整できます。"));
     for (const linkedGroup of linkedGroups) {
       const linked = linkedGroup.targets, target = linked[0];
       const title = linkedGroup.title + (linked.length > 1 ? `（${linked.length}か所）` : "");
@@ -107,7 +116,7 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
         const state = states.get(modifier.id)?.[member]; if (!state?.checked) return [];
         const binding = bindings.get(modifier.flag)!;
         if (state.toggle && ensure) {
-          binding.actual = hooks.ensureFlag(binding.actual ?? binding.name, modifier.flag, !!binding.retired);
+          binding.actual = hooks.ensureFlag(binding.actual ?? binding.name, !!binding.actual);
           delete binding.retired;
           pendingRetirement.delete(modifier.flag);
         }
@@ -122,11 +131,21 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
       const rebuild = () => {
         tracker.observe(palette.value);
         let protectedCount = 0;
-        const selected = linked.map((_, index) => selections(true, index));
+        const applied: Selection[] = [];
         linked.forEach((member, index) => {
-          if (!tracker.replace(member.id, renderRoll(member, selected[index]))) protectedCount++;
+          // A preview for a hand-edited line is not a use of a status.
+          const range = tracker.ranges.find(row => row.id === member.id);
+          if (!range || range.edited || tracker.text.slice(range.start, range.end) !== range.expected) {
+            protectedCount++;
+            return;
+          }
+          const selected = selections(true, index);
+          const formula = renderRoll(member, selected);
+          tracker.replace(member.id, formula);
+          applied.push(...selected.filter(s => s.flag && formula.includes(`{${s.flag}}`)));
         });
-        ensureFlagCommands(tracker, selected.flat());
+        ensureFlagCommands(tracker, applied);
+        for (const m of candidates) if (bindings.get(m.flag)?.actual) pendingRetirement.add(m.flag);
         palette.value = tracker.text;
         const retained = retireUnusedFlags();
         refreshPreview();
@@ -154,6 +173,7 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
         label.append(checkbox, el("span", describe(modifier))); box.append(label);
         const setChecked = (checked: boolean) => {
           memberStates.forEach(s => { s.checked = checked; });
+          if (!checked) pendingRetirement.add(modifier.flag);
           refreshControl();
         };
         const setToggle = (toggle: boolean) => {
@@ -163,11 +183,20 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
         };
         const getFlagName = () => binding.actual ?? binding.name;
         const renameFlag = (requested: string) => renameBinding(modifier, requested);
+        const linkedChecks = () => checkControls.filter(c =>
+          c.modifier === modifier && (c.target === target ||
+            (!!c.target.skillName && checkName(c.target) === checkName(target))));
+        const common = target.kind === "check" && !target.skillName;
         const refreshSettings = mountModifierSettings(box, modifier, {
           states: memberStates,
           getFlagName,
           renameFlag,
           setToggle: toggle => {
+            if (common) {
+              setAllCheckModes(linkedChecks(), toggle);
+              refreshBulkControls();
+              return;
+            }
             setToggle(toggle);
             if (memberStates.some(s => s.checked)) rebuild();
             else { refreshBulkControls(); finishChange(); }
@@ -183,9 +212,16 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
         if (target.attack === "weapon" && (modifier.attack === "melee" || modifier.attack === "ranged"))
           box.append(el("p", `${modifier.attack === "melee" ? "白兵" : "射撃"}攻撃専用です。この式を使う武器に適用できるか確認してください。`));
         if (target.kind === "check") checkControls.push({
-          modifier, states: memberStates, rebuild, setChecked, setToggle, getFlagName, renameFlag, changed: finishChange,
+          target, modifier, states: memberStates, rebuild, setChecked, setToggle, getFlagName, renameFlag, changed: finishChange,
         });
         checkbox.onchange = () => {
+          if (common) {
+            const controls = linkedChecks(), checked=checkbox.checked;
+            if (checked && memberStates.every(s=>s.toggle===memberStates[0].toggle))
+              controls.forEach(c=>c.setToggle(memberStates[0].toggle));
+            setAllCheckChoices(controls, checked);
+            return;
+          }
           setChecked(checkbox.checked);
           rebuild();
         };
@@ -207,7 +243,34 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
     for (const item of prepared.reviews) review.append(el("p", `《${item.source}》：${item.reason}`), el("p", item.effect));
     host.append(review);
   }
-  return Object.assign(() => palette.removeEventListener("input", onInput), {
+  // Wait for the end of a manual edit, so we never move the text cursor while typing.
+  const onPaletteChange = () => {
+    tracker.observe(palette.value);
+    const pasted: Selection[] = [];
+    for (const [key, binding] of bindings) {
+      if (binding.actual) {
+        if (!palette.value.includes(`{${binding.actual}}`)) pendingRetirement.add(key);
+      } else if (palette.value.includes(`{${binding.name}}`) && views.some(v => v.key === key && v.active())) {
+        // The user may have pasted the preview into a protected roll.
+        // Never allocate a different name for an already written reference.
+        if (!hooks.ensureFlag(binding.name, false, true)) continue;
+        binding.actual = binding.name;
+        delete binding.retired;
+        for (const modifier of prepared.modifiers.filter(m => m.flag === key))
+          pasted.push({ modifier, flag: binding.actual });
+      }
+    }
+    if (pasted.length) {
+      ensureFlagCommands(tracker, pasted);
+      palette.value = tracker.text;
+    }
+    if (pendingRetirement.size || pasted.length) finishChange();
+  };
+  palette.addEventListener("change", onPaletteChange);
+  return Object.assign(() => {
+    palette.removeEventListener("input", onInput);
+    palette.removeEventListener("change", onPaletteChange);
+  }, {
     getState: (): CalculationState => ({ version: 1, flags: [...bindings].filter(([key, value]) => value.actual !== undefined || value.name !== key || value.retired).map(([key, value]) => ({ key, ...value })), choices: snapshots.filter(s => s.checked || s.toggle !== defaultToggles.get(s.modifier)).map(s => ({ ...s })) }),
   });
 }

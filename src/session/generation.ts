@@ -1,3 +1,5 @@
+import { hasFlagReferences } from "../calculation/flagCleanup";
+import { splitRow } from "../editor/rows";
 import { GENERATOR_VERSION } from "./baseline";
 import { generateSessionBase } from "../output/generator";
 export { generateSessionBase } from "../output/generator";
@@ -39,6 +41,17 @@ export function planSessionUpdate(
     "チャットパレット",
     choices,
   );
+  // Earlier saves could keep a deselected flag in their generated baseline.
+  // If the merged text still uses it by hand, preserve the original row.
+  const aliases = new Set(old.calculation.flags.map((f) => f.actual).filter(Boolean));
+  const labels = new Set([status.text, params.text].join("\n").split("\n").map((line) => splitRow(line)[0]));
+  for (const row of old.working.statusEdit.split(/\r?\n/)) {
+    const label = splitRow(row)[0];
+    if (!aliases.has(label) || labels.has(label) || choices[`ステータス:${label}`] === "incoming") continue;
+    if (!hasFlagReferences(palette.text, label) && !params.text.includes(`{${label}}`)) continue;
+    status.text += (status.text ? "\n" : "") + row;
+    labels.add(label);
+  }
   const meta = mergeMetadata(
     old.base.metadata,
     old.working.metadata,

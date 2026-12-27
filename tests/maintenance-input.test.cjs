@@ -112,7 +112,12 @@ test("usage count and boolean flag never share a status", () => {
     ],
   });
   const generator = new SheetGenerator(data, url),
-    result = generator.newOutput(true);
+    initial = generator.newOutput(true);
+  assert.doesNotMatch(initial.fields.statusEdit, /持続技_補正/);
+  assert.doesNotMatch(initial.fields.palette, /:持続技_補正=/);
+  assert.match(initial.fields.statusEdit, /持続技\t2\t2/);
+  const choices = initial.calculation.choices.slice(0, 1).map(c => ({ ...c, checked: true, toggle: true }));
+  const result = generator.render(true, { version: 1, choices, flags: [] });
   assert.match(result.fields.statusEdit, /持続技\t2\t2/);
   assert.match(result.fields.statusEdit, /持続技_補正\t0\t0/);
   assert.match(result.fields.palette, /:持続技_補正=1/);

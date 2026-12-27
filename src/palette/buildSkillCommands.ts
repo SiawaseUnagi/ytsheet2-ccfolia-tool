@@ -1,5 +1,6 @@
 import { checkFormula, renderCheck, type CheckFormula } from "./checks";
-import { isToggleSkill, skillFlagName, resourceCommands } from "./skillResources";
+import { enemyLoreCheck } from "./enemyLore";
+import { resourceCommands } from "./skillResources";
 import type { CustomCommandMap, YtSkill } from "../ytsheet/types";
 import { detectUsageLimit } from "./detectUsageLimit";
 
@@ -70,43 +71,34 @@ function judgementCommand(skill: YtSkill): string | null {
   return `2D>=0 ${judge}`;
 }
 
-function shouldResetHere(skill: YtSkill): boolean {
-  return /メインプロセス終了まで持続|ラウンド終了まで持続/.test(skill.effect);
-}
-
 export function skillToLines(skill: YtSkill, custom: CustomCommandMap) {
   const lines: string[] = [];
   const resets: { scope: "scene" | "scenario"; line: string }[] = [];
   const c = custom[skill.name];
-  let check: CheckFormula | undefined;
-  let checkIndex = -1,
-    effectsAfter = -1;
+  const checks = new Map<number, CheckFormula>();
+  let effectsAfter = -1;
   const isPassive = /パッシブ/.test(skill.timing);
   const body = effectText(skill);
-  const flag = skillFlagName(skill);
 
   if (isPassive) {
     lines.push(passiveLine(skill));
-    if (isToggleSkill(skill)) lines.push(`:${flag}=1`, `:${flag}=0`);
   } else {
     const prefix = timingPhrase(skill.timing);
     lines.push(`${prefix}《${skill.name}》${skill.level}を使用。${body}`.trim());
     if (c?.use?.length) lines.push(...c.use);
     else lines.push(...resourceCommands(skill));
     if (shouldShowTargetInput(skill)) lines.push("対象：");
-    const judge = judgementCommand(skill);
-    if (judge) {
-      checkIndex = lines.length;
-      check = checkFormula(skill.judge);
+    const judge = judgementCommand(skill), primary = checkFormula(skill.judge);
+    const identification = enemyLoreCheck(skill);
+    if (judge && (!identification || primary?.judge !== identification.judge)) {
+      if (primary) checks.set(lines.length, primary);
       lines.push(judge);
     }
-    effectsAfter = lines.length - 1;
-    if (isToggleSkill(skill)) {
-      lines.push(`:${flag}=1`);
-      if (shouldResetHere(skill)) lines.push(`:${flag}=0`);
-      else if (/シーン終了まで持続/.test(skill.effect))
-        resets.push({ scope: "scene", line: `:${flag}=0` });
+    if (identification) {
+      checks.set(lines.length, identification);
+      lines.push(renderCheck(identification));
     }
+    effectsAfter = lines.length - 1;
   }
 
   const lim = detectUsageLimit(skill);
@@ -116,5 +108,5 @@ export function skillToLines(skill: YtSkill, custom: CustomCommandMap) {
     resets.push({ scope: lim.scope, line: `:${counter}=${skill.strategy ? lim.max : "max"}` });
   }
   if (c?.reset?.length) resets.push(...c.reset.map((line) => ({ scope: "scene" as const, line })));
-  return { lines, resets, usageLimit: lim, check, checkIndex, effectsAfter };
+  return { lines, resets, usageLimit: lim, checks, effectsAfter };
 }

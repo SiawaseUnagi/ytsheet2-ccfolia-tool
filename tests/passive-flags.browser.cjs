@@ -40,6 +40,7 @@ const count = (text, token) => text.split(token).length - 1;
     await page.locator('#gen').click();
     await page.waitForFunction(() => !document.querySelector('#gen').disabled);
     assert.ok(!(await page.locator('#warn').innerText()).includes('失敗'));
+    await expectAbsent('環境パッシブ');
     const card = page.locator('[data-target-id="weapon-damage"]');
     await reveal(card);
     const mode = card.getByRole('combobox', { name: '威力パッシブの加算方法', exact: true });
@@ -56,6 +57,12 @@ const count = (text, token) => text.split(token).length - 1;
     await mode.selectOption('toggle');
     assert.equal(count(await palette(), ':WB=1'), 1);
     assert.ok((await palette()).includes('{WB}'));
+    const toggleBox = card.getByRole('checkbox', { name: /：威力パッシブ$/ });
+    await toggleBox.uncheck();
+    await expectAbsent('WB');
+    await toggleBox.check();
+    assert.equal(count(await palette(), ':WB=1'), 1);
+    assert.match(await statuses(), /WB\t0\t0/);
     await mode.selectOption('constant');
     await expectAbsent('WB');
 
@@ -73,14 +80,14 @@ const count = (text, token) => text.split(token).length - 1;
     await expectAbsent('ENV');
     assert.ok(!(await statuses()).includes('環境パッシブ\t'));
 
-    // Imported custom status rows stay intact even when their name was shortened.
+    // Never reuse or rename an imported custom status as a correction flag.
     const customMode = card.getByRole('combobox', { name: '独自と同名の加算方法', exact: true });
     await customMode.selectOption('toggle');
+    assert.match(await statuses(), /独自と同名_補正\t0\t0/);
     await rename(card, '独自と同名', 'CUSTOM');
     await customMode.selectOption('constant');
-    assert.match(await statuses(), /CUSTOM\t0\t0/);
-    assert.ok((await palette()).includes(':CUSTOM=1'));
-    assert.ok(!(await palette()).includes('{CUSTOM}'));
+    await expectAbsent('CUSTOM');
+    assert.match(await statuses(), /独自と同名\t0\t0/);
 
     await page.locator('#saveSession').click();
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.startsWith('ytsheet2-ccfolia:session:')))));
@@ -107,7 +114,8 @@ const count = (text, token) => text.split(token).length - 1;
     assert.ok(!(await palette()).includes(':ENV='));
     assert.match(await statuses(), /HP\t45\t45/);
     assert.ok((await palette()).endsWith('手編集の説明'));
-    assert.match(await statuses(), /CUSTOM\t0\t0/);
+    await expectAbsent('CUSTOM');
+    assert.match(await statuses(), /独自と同名\t0\t0/);
 
     // The remembered alias became a source-owned boolean while it was unused.
     // Reactivation must allocate its own row without consuming that new resource.

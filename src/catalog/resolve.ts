@@ -134,7 +134,11 @@ export function resolveCatalog(sheet: ParsedSheet) {
   }
   if (data?.skills.byId.size)
     sheet.skills = sheet.skills.map((skill, i) => {
-      const full = data.skills.get(skill.name);
+      const exact = data.skills.get(skill.name);
+      const full =
+        exact.length === 0 && skill.name === "エフィシェント"
+          ? data.skills.get("エフィシエント")
+          : exact;
       // Never split a colon until the official full name has failed to match.
       const m = /^(.+?)[：:]([^：:]+)$/.exec(skill.name);
       const candidates =
@@ -157,7 +161,7 @@ export function resolveCatalog(sheet: ParsedSheet) {
         ...skill,
         catalogId: r.id,
         source: skill.source || r.source,
-        category: skill.category || r.category,
+        category: skill.category && !/^[―ー-]+$/.test(skill.category) ? skill.category : r.category,
       };
       let filled = 0,
         edited = 0;

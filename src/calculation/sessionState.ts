@@ -40,7 +40,16 @@ export function modifierKey(m: Modifier, all: Modifier[]): string {
         x.level === undefined ? "item" : "skill",
         x.source,
         x.effect,
-        x.kinds.filter((k) => k !== "effect"),
+        // Multi-purpose bonuses used to be recognised only for recovery.
+        x.kinds.filter(
+          (k) =>
+            k !== "effect" &&
+            !(
+              k === "damage" &&
+              x.effectScope &&
+              x.kinds.some((h) => h === "hpHeal" || h === "mpHeal")
+            ),
+        ),
         x.attack,
         x.judge,
         x.hitOnly,
@@ -81,25 +90,30 @@ export function selectionsFor(
 export function applyCalculationState(
   prepared: PreparedPalette,
   state: CalculationState,
-): PreparedPalette {
+): PreparedPalette & { flagNames: Set<string> } {
+  const controls: Selection[] = [],
+    flagNames = new Set<string>();
   let cursor = 0,
     text = "";
   const ranges = prepared.ranges.map((range) => {
     text += prepared.text.slice(cursor, range.start);
     const target = prepared.targets.find((t) => t.id === range.id)!;
-    const expected = renderRoll(target, selectionsFor(prepared, target, state)),
+    const selections = selectionsFor(prepared, target, state);
+    const expected = renderRoll(target, selections),
       start = text.length;
+    for (const selection of selections) {
+      if (!selection.flag || !expected.includes(`{${selection.flag}}`)) continue;
+      controls.push(selection);
+      flagNames.add(selection.flag);
+    }
     text += expected;
     cursor = range.end;
     return { ...range, start, end: text.length, expected, edited: false };
   });
   text += prepared.text.slice(cursor);
   const tracker = new TrackedPalette(text, ranges);
-  ensureFlagCommands(
-    tracker,
-    prepared.targets.flatMap((target) => selectionsFor(prepared, target, state)),
-  );
-  return { ...prepared, text: tracker.text, ranges: tracker.ranges };
+  ensureFlagCommands(tracker, controls);
+  return { ...prepared, text: tracker.text, ranges: tracker.ranges, flagNames };
 }
 
 /** Remap only exact formula lines in the same skill/section. Other text is treated as user-owned. */

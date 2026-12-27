@@ -192,7 +192,7 @@ export function buildPalette(sheet: ParsedSheet, custom: CustomCommandMap): Pale
               text,
               skill: origin,
               declaration: i === 0,
-              ...(i === out.checkIndex && out.check ? { check: out.check } : {}),
+              ...(out.checks.has(i) ? { check: out.checks.get(i) } : {}),
               effectsAfter: i === out.effectsAfter,
             }),
           ),

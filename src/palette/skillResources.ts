@@ -4,11 +4,6 @@ import { normalizeEffect } from "../calculation/expression";
 import { numericValue } from "../utils/safeNumber";
 import { detectUsageLimit } from "./detectUsageLimit";
 
-export function isToggleSkill(skill: YtSkill): boolean {
-  return /シーン終了まで持続|メインプロセス終了まで持続|ラウンド終了まで持続|影響がある場所にいる間|効果を受ける場所/.test(
-    `${skill.timing} ${skill.effect}`,
-  );
-}
 /** The remaining-use counter and a boolean modifier are separate resources. */
 export function skillFlagName(skill: YtSkill): string {
   return detectUsageLimit(skill) || RESERVED_FLAG_LABELS.has(skill.name)

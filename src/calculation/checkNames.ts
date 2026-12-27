@@ -10,8 +10,10 @@ function namedGroups(text: string): string[][] {
 /** Prefer the check immediately before the bonus. Resolve その判定 only from an
  * unambiguous preceding sentence, never from an unrelated ability in the effect. */
 export function checkModifierNames(prefix: string, preceding = ""): string[] {
-  const groups = namedGroups(prefix);
+  const cleaned = prefix.replace(/\[(エネミー識別)\]/g, "$1");
+  const groups = namedGroups(cleaned);
   if (groups.length) return groups[groups.length - 1];
+  if (/【?エネミー識別】?(?:の達成値)?$/.test(cleaned)) return ["エネミー識別"];
   if (!/その判定/.test(prefix)) return [];
   const previous = preceding.split("。").filter(s => s.trim()).pop() ?? "";
   const mentioned = [...new Set(namedGroups(previous).flat())];

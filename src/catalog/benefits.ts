@@ -1,3 +1,4 @@
+import { relevantBonus } from "../calculation/effectModifiers";
 import { singleLineText } from "../utils/normalizeText";
 import { inventoryRows } from "../items/tableRows";
 import { key, type EquipmentRecord, type GeisRecord } from "./context";
@@ -21,7 +22,7 @@ const text = (s: unknown) => singleLineText(s).replace(/[\u0000-\u001f\u007f]/g,
 
 // These are review candidates, never unconditional additions to the sheet totals.
 function offer(out: Benefits, name: string, effect: string) {
-  if (!/(?:ダメージ|回復|判定|ダイスロール)[^。]*に\s*[+\-]/.test(effect.normalize("NFKC"))) return;
+  if (!relevantBonus(effect)) return;
   if (/あなたへのHP回復|あなたへのMP回復/.test(effect)) return;
   if (name.length > 80 || /[{}｛｝=＝,，/\\:+*<>\-]/.test(name)) {
     out.warnings.push(`「${name}」は変数に使えない文字を含むため、補正は手動で確認してください。`);

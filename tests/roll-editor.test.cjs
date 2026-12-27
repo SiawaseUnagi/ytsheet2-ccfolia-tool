@@ -78,7 +78,7 @@ const walk=(e,fn)=>[e,...e.children.flatMap(c=>walk(c,fn))].filter(fn);
 function mount(p=prepared(),state={version:1,flags:[],choices:[]}){
  const original=global.document;global.document={createElement:tag=>new Element(tag)};
  const host=new Element('section'),palette=new Element('textarea');palette.value=p.text;const statuses=[];
- const editor=mountCalculationEditor(host,p,palette,{ensureFlag:name=>{if(!statuses.includes(name))statuses.push(name);return name},renameFlag:(from,to)=>{palette.value=replaceFlagReferences(palette.value,from,to);const i=statuses.indexOf(from);if(i>=0)statuses[i]=to;return to},changed:()=>{}},state);
+ const editor=mountCalculationEditor(host,p,palette,{ensureFlag:name=>{if(!statuses.includes(name))statuses.push(name);return name},renameFlag:(from,to)=>{palette.value=replaceFlagReferences(palette.value,from,to);const i=statuses.indexOf(from);if(i>=0)statuses[i]=to;return to},removeFlag:(name,text)=>{if(text.includes('{'+name+'}'))return false;const i=statuses.indexOf(name);if(i>=0)statuses.splice(i,1);return true},changed:()=>{}},state);
  return {host,palette,statuses,editor,boxes:walk(host,e=>e.type==='checkbox'),dispose:()=>{editor();global.document=original}};
 }
 test('one checkbox updates/removes both identical checks without accumulation',()=>{
@@ -102,9 +102,9 @@ test('shared alias rename remains synchronized with checkbox ownership',()=>{
  const p=prepared(checks,[{...m,conditional:true}]),u=mount(p);try{
   u.boxes[0].checked=true;u.boxes[0].onchange();const input=walk(u.host,e=>e.type==='text')[0];input.value='EV';walk(u.host,e=>e.textContent==='名前を適用')[0].onclick();assert.equal((u.palette.value.match(/\{EV\}/g)||[]).length,2);assert.deepEqual(u.statuses,['EV']);
   u.boxes[0].checked=false;u.boxes[0].onchange();
-  // Disabling the bonus restores both formulas, while retaining generated controls.
-  const controls='\n### ■補正フラグ\n:EV=1\n:EV=0';
-  assert.equal(u.palette.value,p.text+controls);
+  // Disabling the bonus restores both formulas and drops their shared flag.
+  assert.equal(u.palette.value.trimEnd(),p.text.trimEnd());
+  assert.deepEqual(u.statuses,[]);
   u.boxes[0].checked=true;u.boxes[0].onchange();
   assert.equal((u.palette.value.match(/\{EV\}/g)||[]).length,2);
   assert.equal((u.palette.value.match(/:EV=1/g)||[]).length,1);

@@ -38,6 +38,10 @@ function insert(tracker: TrackedPalette, at: number, value: string): void {
 function addAtLineEnd(tracker: TrackedPalette, line: Line, commands: string[]): void {
   if (commands.length) insert(tracker, line.end, `\n${commands.join("\n")}`);
 }
+const sceneHeading = "### ■シーン終了時リセット";
+function resetsWithScene(modifier: Modifier): boolean {
+  return modifier.level !== undefined && /シーン終了まで持続/.test(modifier.effect);
+}
 /** Add local on/off commands only for selected flag-mode modifiers. Additions are
  * idempotent; deselection never deletes the user's text or resource counters. */
 export function ensureFlagCommands(tracker: TrackedPalette, selections: Selection[]): void {
@@ -49,6 +53,18 @@ export function ensureFlagCommands(tracker: TrackedPalette, selections: Selectio
   }
   for (const { modifier, flag } of unique.values()) {
     const commands = [`:${flag}=1`, `:${flag}=0`];
+    // Match the lifecycle of the local controls, including aliases. A separate
+    // use counter always keeps its own reset (e.g. :skill=max).
+    if (resetsWithScene(modifier)) {
+      const rows = linesOf(tracker.text), start = rows.findIndex(r => r.text === sceneHeading);
+      if (start >= 0) {
+        let end = start + 1;
+        while (end < rows.length && !rows[end].text.startsWith("### ")) end++;
+        const block = rows.slice(start + 1, end).filter(r => r.text.trim());
+        if (!block.some(r => r.text.trim() === commands[1]))
+          addAtLineEnd(tracker, block[block.length - 1] ?? rows[start], [commands[1]]);
+      }
+    }
     const rows = linesOf(tracker.text);
     const anchors = rows.map((row, index) => ({ row, index })).filter(({ row }) => declarationMatches(row.text, modifier));
     if (anchors.length) {
@@ -103,6 +119,10 @@ export function removeFlagCommands(tracker: TrackedPalette, selections: Selectio
         while (end < rows.length && rows[end].text !== "" && !rows[end].text.startsWith("### ") && !isDeclaration(rows[end].text)) end++;
         for (let next = index + 1; next < end; next++)
           if (commands.has(rows[next].text.trim())) removed.add(next);
+      }
+      if (rows[index].text === sceneHeading && resetsWithScene(modifier)) {
+        for (let next = index + 1; next < rows.length && !rows[next].text.startsWith("### "); next++)
+          if (rows[next].text.trim() === `:${flag}=0`) removed.add(next);
       }
       if (rows[index].text === "### ■補正フラグ") {
         for (let next = index + 1; next < rows.length && !rows[next].text.startsWith("### "); next++)
