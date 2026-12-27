@@ -86,7 +86,8 @@ async function verify(page) {
   );
   assert.doesNotMatch(enhanced, /【《スティミュラント》|《オイントメント》と同時に使用する。/);
   assert.match(enhanced, /ダメージに\+1D/);
-  assert.equal(enhanced.split("（《スティミュラント》適用済）").length - 1, 1);
+  assert.doesNotMatch(palette, /《スティミュラント》適用済/);
+  assert.match(parts[1], /」に変更する。/);
   const charges = (s) => s.split("\n").filter((line) => /^:所持金-\d+$/.test(line));
   assert.deepEqual(charges(normal), [":所持金-100"]);
   assert.deepEqual(charges(enhanced), [":所持金-200"]);

@@ -97,7 +97,7 @@ test("連携は二つの独立した宣言。コスト、発動回数、元の�
   assert.equal(paired.split("\\n")[0], normal);
   assert.equal(
     paired.split("\\n")[1],
-    "《術》と同時に《連携》1を使用。《術》の効果を「フェイトを1点消費。対象のHPを3D点回復する」に変更する（《連携》適用済）。 対象：単体 射程：20m 使用条件：シナリオ1回",
+    "《術》と同時に《連携》1を使用。《術》の効果を「フェイトを1点消費。対象のHPを3D点回復する」に変更する。 対象：単体 射程：20m 使用条件：シナリオ1回",
   );
   assert.doesNotMatch(paired, /【《連携》|と同時に使用する。/);
   assert.match(blocks[0], /:MP-4\n:フェイト-3/);
@@ -220,7 +220,8 @@ test("同時使用の消費は引用の外だけを合算し、複数の同系�
     { lv: 3 },
   );
   const { text, mods, g, raw, r } = make([...rows, via]);
-  assert.equal(text.split("（《連続》適用済）").length - 1, 2);
+  assert.equal(text.split("と同時に《連続》3を使用。").length - 1, 2);
+  assert.doesNotMatch(text, /《連続》適用済/);
   assert.deepEqual(text.match(/:フェイト-\d+/g), [
     ":フェイト-1",
     ":フェイト-2",
@@ -286,7 +287,7 @@ test("同時使用の短い表記と効果参照を整え、独自の使用タ�
   assert.match(text, /セットアッププロセスで《準備》1を使用。《基本》と同時に使用する。説明。/);
 });
 
-test("二つの併用先を実名で出し分けて、適用済の後に補足を残す", () => {
+test("二つの併用先を実名で出し分けて、注記を加えず補足を残す", () => {
   const { text } = make([
     entity("花", "効果A。"),
     entity("月", "効果B。"),
@@ -308,7 +309,7 @@ test("二つの併用先を実名で出し分けて、適用済の後に補足�
         lines[0] +
           "\\n《" +
           parent +
-          "》と同時に《追加》2を使用。同時に使用したスキルの「効果」に「付随効果」を追加する（《追加》適用済）。補足。",
+          "》と同時に《追加》2を使用。同時に使用したスキルの「効果」に「付随効果」を追加する。補足。",
       ),
     );
   }
@@ -374,4 +375,20 @@ test("旧版の持続フラグは更新で消し、手書きの式が使う欄�
   assert.doesNotMatch(retained.statusEdit, /範囲選択_補正/);
   assert.ok(retained.palette.startsWith("2D+{範囲} 自分用\n"));
   assert.doesNotMatch(retained.palette, /:範囲=|:範囲選択_補正=/);
+});
+
+test("パッシブと任意の併用が重なっても自動変更の注記だけが残る", () => {
+  const via = combo("連携", "支援", "《支援》の効果の「前置き」を「特別な前置き」に変更する。");
+  const { text, skills } = make([via, source, change]);
+  const [normal, paired] = text.split("\n").filter((l) => l.includes("《支援》5を使用。"));
+  assert.match(normal, /その判定に\+2Dする（《増強》適用済）。/);
+  assert.equal(paired.split("\\n")[0], normal);
+  assert.match(
+    paired,
+    /\\n《支援》と同時に《連携》1を使用。《支援》の効果の「前置き」を「特別な前置き」に変更する。/,
+  );
+  assert.doesNotMatch(text, /《連携》適用済/);
+  const resolved = skills.find((s) => s.variant);
+  assert.match(resolved.displayEffect, /特別な前置き。その判定に\+2Dする（《増強》適用済）。/);
+  assert.doesNotMatch(resolved.displayEffect, /《連携》適用済/);
 });

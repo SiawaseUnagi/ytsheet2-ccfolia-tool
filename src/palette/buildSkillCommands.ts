@@ -101,15 +101,6 @@ function declaration(skill: YtSkill, pairedWith?: string): string {
     if (!partner || (!pairedWith && refs[i].length !== 1)) return true;
     return !refs[i].some((name) => samePartner(name, partner));
   });
-  if (pairedWith && body.length) {
-    const mark = "（《" + skill.name + "》適用済）";
-    // Keep any closing notes after the attribution, e.g. a separate GM instruction.
-    const change = body.findIndex((s) =>
-      /(?:変更|追加|書き換え|置き換え)(?:する|る)?。?$/.test(s.trim()),
-    );
-    const i = change < 0 ? body.length - 1 : change;
-    if (!effect.includes(mark)) body[i] = body[i].trimEnd().replace(/。?$/, (tail) => mark + tail);
-  }
   const prefix = timingPhrase(timing);
   return `${prefix}《${skill.name}》${skill.level}を使用。${body.join("").trim()}${extraInfo(skill)}`
     .replace(/\s+/g, " ")

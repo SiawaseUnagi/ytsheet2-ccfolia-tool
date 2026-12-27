@@ -144,8 +144,10 @@ const mark = (body: string, name: string) =>
   body.includes(tag(name)) ? body : body.replace(/。?$/, (tail) => tag(name) + tail);
 function change(t: YtSkill, edit: Edit, source: Source): YtSkill | undefined {
   const display = t.displayEffect ?? t.effect;
-  const note = tag(source.name);
-  if (display.includes(note)) return source.optional ? undefined : t;
+  const attribution = tag(source.name);
+  if (display.includes(attribution)) return source.optional ? undefined : t;
+  // Optional changes have their own explicit declaration in the paired command.
+  const note = source.optional ? "" : attribution;
   // An appended effect uses the SL of the adding skill. In a replacement
   // the target's own formula and SL are retained.
   const incoming =
@@ -180,7 +182,7 @@ function change(t: YtSkill, edit: Edit, source: Source): YtSkill | undefined {
       return mark(head + rest.slice(0, boundary), source.name) + rest.slice(boundary);
     };
     const newBody = replace(body, false),
-      newDisplay = replace(display, true);
+      newDisplay = replace(display, !source.optional);
     if (!newBody || !newDisplay) {
       // Respect sheets that already include the full replacement.
       if (!key(body).includes(old) && key(body).includes(key(after))) {
