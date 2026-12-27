@@ -38,8 +38,16 @@ export function resourceCommands(skill: YtSkill): string[] {
     const hit = statements.map((s) => s.match(pattern)).find(Boolean);
     const amount = hit ? numericValue(hit[1]) : undefined;
     if (amount !== undefined && amount > 0) result.push(`:${resource}-${amount}`);
-    else if (resource === "フェイト" && statements.some((s) => /フェイトを[^。]*消費/.test(s)))
-      result.push(":フェイト-1");
+    else if (resource === "フェイト") {
+      if (skill.strategy && statements.some((s) => /フェイトを[^。]*消費/.test(s)))
+        result.push(":フェイト-1");
+      else if (
+        !skill.strategy &&
+        !/パッシブ/.test(skill.timing) &&
+        statements.some((s) => /(?:以下の、?(?:任意の)?|任意の)フェイトを消費$/.test(s))
+      )
+        result.push(":フェイト-");
+    }
   }
   return [...new Set(result)];
 }

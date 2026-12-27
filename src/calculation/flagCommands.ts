@@ -18,6 +18,7 @@ function declaredSkill(line: string): string | undefined {
 function declarationMatches(line: string, modifier: Modifier): boolean {
   if (modifier.level !== undefined) return declaredSkill(line) === modifier.source;
   const used = line.indexOf("を使用。");
+  if (used >= 0 && line.slice(0,used).includes("「"+modifier.source+"」の効果")) return true;
   if (used >= 0 && line.slice(0, used).endsWith(`で${modifier.source}`)) return true;
   return ["右手", "左手", "頭部", "胴部", "補助防具", "装身具"].some(slot => line.startsWith(`${slot}：${modifier.source}。`));
 }

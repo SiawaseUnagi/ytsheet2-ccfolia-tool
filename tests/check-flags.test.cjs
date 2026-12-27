@@ -67,7 +67,7 @@ test('evasion companion appears directly below both common evasion checks', () =
   assert.match(section(p.text, '判定'), />=\? 回避判定\n回避判定と同時に《ドッジムーブ》2を使用。/);
   assert.equal(count(p.text, '《ドッジムーブ》2を使用。'), 2);
   assert.ok(!section(p.text, '効果参照').includes('ドッジムーブ'));
-  assert.equal(count(section(p.text, 'シーン終了時リセット'), ':ドッジムーブ=2'), 1);
+  assert.equal(count(section(p.text, 'シーン終了時リセット'), ':ドッジムーブ=max'), 1);
   assert.equal(buildStatus(s, {}).filter(s => s.label === 'ドッジムーブ').length, 1);
   const resources = section(p.text, 'リアクション');
   assert.ok(resources.indexOf('ドッジムーブ') < resources.indexOf('【精神】判定（リアクション）'));
@@ -79,7 +79,7 @@ test('paired child follows evasion companion without losing resets', () => {
   for (const name of ['リアクション', '判定']) {
     const s = section(p, name); assert.ok(s.indexOf('《ドッジムーブ》2を使用。') < s.indexOf('《同時使用試験》1を使用。'));
   }
-  assert.equal(count(section(p, 'シナリオ終了時リセット'), ':同時使用試験=1'), 1);
+  assert.equal(count(section(p, 'シナリオ終了時リセット'), ':同時使用試験=max'), 1);
 });
 for (const effect of ['回避判定に+1Dする。', '回避判定と同時に使用できない。', '回避判定と同時に使用することはできない。', '「回避判定と同時に使用する。」と書かれたスキルを取得する。']) test('do not move a mere or negative evasion mention: ' + effect, () => {
   assert.equal(isEvasionCompanion({ ...make({ skill: [skill('試験', effect, 'マイナー')] }).skills[0] }), false);

@@ -38,7 +38,7 @@ const server = remote ? null : spawn('npm', ['run', 'preview', '--', '--host', '
     const palette=page.locator('#palette');
     const text=await palette.inputValue();
     assert.match(text, /### ■シナリオ終了時リセット\n:HP=max\n:MP=max\n:フェイト=max/);
-    assert.match(text, /^:全判定テスト=1$/m);
+    assert.match(text, /^:全判定テスト=max$/m);
     const block=(text.split('### ■判定\n')[1] || '').split('\n### ■')[0];
     assert.equal((block.match(/>=\? /g)||[]).length,17);
     assert.doesNotMatch(block,/>=0 /);

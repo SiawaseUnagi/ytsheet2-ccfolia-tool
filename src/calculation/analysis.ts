@@ -39,6 +39,7 @@ export type Modifier = {
   flag: string;
   conditional: boolean;
   condition: string;
+  manualOnly?: boolean;
   origin?: "equipment" | "inventory";
 };
 export type Review = { source: string; reason: string; effect: string };
@@ -81,7 +82,13 @@ export function skillRolls(skill: YtSkill, index: number, reviews: Review[]): Ro
     const value = leadingAmount(effect.slice(m.index! + m[0].length), skill.level);
     if (!value) continue;
     if (/^点?回復/.test(value.rest))
-      add(m[1] === "HP" ? "hpHeal" : "mpHeal", value.amount, `${m[1]}回復量`);
+      add(
+        m[1] === "HP" ? "hpHeal" : "mpHeal",
+        value.amount,
+        !skill.strategy && /消費したフェイト1点ごとに$/.test(effect.slice(0, m.index))
+          ? `${m[1]}回復量（消費フェイト1点あたり）`
+          : `${m[1]}回復量`,
+      );
     else if (m[1] === "HP" && /^点?に(?:する|変更)/.test(value.rest))
       add("hpSet", value.amount, skill.name);
   }
@@ -241,6 +248,17 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
       origin: "inventory",
       counted: item.counted,
     });
+  for (const [index, extra] of (sheet.catalog?.extras ?? []).entries()) {
+    sources.push({
+      name: extra.name,
+      level: 0,
+      timing: "効果参照",
+      effect: extra.effect,
+      usage: "",
+      id: "catalog-" + index,
+      origin: "inventory",
+    });
+  }
   for (const source of sources) {
     if (source.skill && isBearUp(source.name)) continue;
     const full = normalizeEffect(`${source.effect} ${source.usage}`);
@@ -350,6 +368,7 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
         modifiers.push({
           id: `${source.id}-${modifiers.length}`,
           source: source.name,
+          ...(source.id.startsWith("catalog-") ? { manualOnly: true } : {}),
           level: source.origin ? undefined : source.level,
           ...(source.origin ? { origin: source.origin } : {}),
           effect: `${source.effect}${source.usage && source.usage !== "―" ? ` 使用条件：${source.usage}` : ""}`,

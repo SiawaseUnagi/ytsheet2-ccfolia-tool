@@ -1,3 +1,6 @@
+import { isOwnedGear } from "./ownedGear";
+import { itemFaces, itemRolls } from "./catalogCommands";
+import { catalogItem, usesCatalog } from "../catalog/context";
 import { inventoryRows } from "./tableRows";
 import { singleLineText } from "../utils/normalizeText";
 import { normalizeEffect } from "../calculation/expression";
@@ -25,10 +28,18 @@ export function readInventoryEffects(raw: Record<string, unknown>): InventoryEff
       equipped.set(keyOf(name), [...(equipped.get(keyOf(name)) ?? []), normalizeEffect(effect)]);
   }
   const counters = new Set(readConsumableTable(raw).items.map((item) => keyOf(item.label)));
-  for (const { line: lineNumber, cells } of inventoryRows(raw)) {
+  const rows = inventoryRows(raw).flatMap(({ line, cells }) => {
     const name = (cells[0] ?? "").replace(/^[\s└┗├┣│┃─━┬┼]+/, "").trim();
-    // Some exports put an explicitly labelled explanation after the mechanics.
+    if (isOwnedGear(raw, line) || (name === "リンクアイテム効果" && usesCatalog(raw))) return [];
     const effect = (cells[2] ?? "").replace(/解説[:：][\s\S]*$/, "").trim();
+    const record = catalogItem(raw, line);
+    const faces = record ? itemFaces(name, effect) : [{ name, effect }];
+    return faces.map((face) => ({ ...face, line, cells, catalog: !!record }));
+  });
+  for (const { line: lineNumber, cells, name, effect, catalog } of rows) {
+    // Do not apply an independently rolled, target-specific effect to the holder's attack.
+    if (catalog && /ダメージ(?:軽減|増加)を行なう。/.test(effect) && itemRolls(name, effect).length)
+      continue;
     const countText = (cells[1] ?? "").normalize("NFKC"),
       key = keyOf(name);
     if (!effect || !relevant(effect)) continue;

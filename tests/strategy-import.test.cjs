@@ -66,6 +66,7 @@ test("plural skillsNum parses flat skill fields without losing existing forms", 
   assert.equal(sheet.skills.length, 3);
   assert.deepEqual(sheet.skills[0], {
     name: "試験用パッシブ",
+    strategy: true,
     level: 2,
     timing: "パッシブ",
     judge: "―",

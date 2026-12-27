@@ -63,7 +63,11 @@ function judgementCommand(skill: YtSkill): string | null {
   const judge = skill.judge.trim();
   if (!hasText(judge) || /^(?:自動成功|なし|―|-)$/u.test(judge)) return null;
   const check = checkFormula(judge);
-  return check ? renderCheck(check) : `2D>=0 ${judge}`;
+  if (check) return renderCheck(check);
+  // For a catalogued check such as 効果参照 the declaration already names
+  // the method. An invented 2D roll would be misleading.
+  if (!skill.strategy && (skill.catalogId || /^(?:効果参照|対象)$/.test(judge))) return null;
+  return `2D>=0 ${judge}`;
 }
 
 function shouldResetHere(skill: YtSkill): boolean {
@@ -106,9 +110,10 @@ export function skillToLines(skill: YtSkill, custom: CustomCommandMap) {
   }
 
   const lim = detectUsageLimit(skill);
-  if (!isPassive && !c?.use && lim) {
-    lines.push(`:${skill.name}-1`);
-    resets.push({ scope: lim.scope, line: `:${skill.name}=${lim.max}` });
+  if ((!isPassive || !skill.strategy) && !c?.use && lim) {
+    const counter=skill.usesLabel??skill.name;
+    lines.push(`:${counter}-1`);
+    resets.push({ scope: lim.scope, line: `:${counter}=${skill.strategy ? lim.max : "max"}` });
   }
   if (c?.reset?.length) resets.push(...c.reset.map((line) => ({ scope: "scene" as const, line })));
   return { lines, resets, usageLimit: lim, check, checkIndex, effectsAfter };

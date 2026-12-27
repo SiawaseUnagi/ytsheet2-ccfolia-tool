@@ -1,6 +1,11 @@
 export type YtSkill = {
   name: string;
   level: number;
+  source?: string;
+  category?: string;
+  catalogId?: string;
+  strategy?: boolean;
+  usesLabel?: string;
   timing: string;
   judge: string;
   target: string;
@@ -28,6 +33,7 @@ export type ParsedSheet = {
   skills: YtSkill[];
   weapons: WeaponData[];
   warnings: string[];
+  catalog?: import("../catalog/resolve").CatalogReport;
 };
 
 export type CustomSkillCommand = {

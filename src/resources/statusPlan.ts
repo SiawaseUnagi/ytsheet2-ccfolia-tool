@@ -46,9 +46,15 @@ export function buildStatusPlan(sheet: ParsedSheet, custom: CustomCommandMap = {
   );
   for (const name of ["判定BD", "命中BD", "回避BD", "ダメBD", "ダメバフ", "強心丹D"])
     add(name, 0, 0, "flag", "zero");
-  const table = readConsumableTable(sheet.raw).items,
+  const details = readConsumableTable(sheet.raw),
+    table = details.items,
     plain = plainItemRaw(sheet.raw);
   for (const item of table) add(item.label, item.count, 0, "consumable", "source");
+  for (const l of details.limits) add(l.label, l.max, l.max, "uses", "maximum");
+  for (const action of sheet.catalog?.actions ?? []) {
+    const l = action.limit;
+    if (l) add(l.label, l.max, l.max, "uses", "maximum");
+  }
   for (const def of ALL_CONSUMABLES) {
     if (table.some((item) => matchesConsumable(item, def))) continue;
     const n = consumableCount(plain, def);
@@ -62,7 +68,10 @@ export function buildStatusPlan(sheet: ParsedSheet, custom: CustomCommandMap = {
       if (sheet.raw[`unitStatus${i}Label`] === "EP") ep = sheet.raw[`unitStatus${i}Value`];
     add("EP", safeNumber(ep, engraved.level * 3 + 1), 0, "resource", "source");
   }
-  if (sheet.skills.some((s) => resourceCommands(s).some((c) => c.startsWith(":所持金-"))))
+  if (
+    details.needsMoney ||
+    sheet.skills.some((s) => resourceCommands(s).some((c) => c.startsWith(":所持金-")))
+  )
     add("所持金", safeNumber(sheet.raw.moneyTotal ?? sheet.raw.money), 0, "resource");
   for (let i = 1; i <= safeNumber(sheet.raw.unitStatusNum, 0); i++) {
     const original = singleLineText(sheet.raw[`unitStatus${i}Label`]),
@@ -74,7 +83,7 @@ export function buildStatusPlan(sheet: ParsedSheet, custom: CustomCommandMap = {
   }
   for (const skill of sheet.skills) {
     const limit = detectUsageLimit(skill);
-    if (limit) add(skill.name, limit.max, limit.max, "uses", "maximum");
+    if (limit) add(skill.usesLabel ?? skill.name, limit.max, limit.max, "uses", "maximum");
     if (isToggleSkill(skill)) add(skillFlagName(skill), 0, 0, "flag", "zero");
   }
   for (const item of Object.values(custom))

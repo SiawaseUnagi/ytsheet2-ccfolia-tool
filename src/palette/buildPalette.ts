@@ -71,7 +71,11 @@ export function spiritReaction(sheet: ParsedSheet): string {
   return renderCheck({ ...check, suffix: check.suffix + "（リアクション）" });
 }
 export function buildPalette(sheet: ParsedSheet, custom: CustomCommandMap): PaletteOutput {
-  const sections = new Map<string, PaletteRow[]>(ORDER.map((name) => [name, []]));
+  const order = ORDER.slice();
+  const benefitLines = sheet.catalog?.lines ?? [];
+  if (benefitLines.length)
+    order.splice(order.indexOf("シーン終了時リセット"), 0, "誓約・リンク効果");
+  const sections = new Map<string, PaletteRow[]>(order.map((name) => [name, []]));
   const append = (section: string, ...rows: PaletteRow[]) => sections.get(section)!.push(...rows);
   append(
     "リソース操作",
@@ -123,7 +127,7 @@ export function buildPalette(sheet: ParsedSheet, custom: CustomCommandMap): Pale
   append("マイナー", textRow("マイナーアクション放棄。"), textRow(""));
   const table = readConsumableTable(sheet.raw);
   // Consumable blocks are built directly at their section, not injected by reparsing output.
-  for (const item of table.items)
+  for (const item of [...table.items, ...table.references])
     for (const timing of item.timings)
       append(timing, ...consumableCommands(item, timing).map(textRow), textRow(""));
   append(
@@ -146,6 +150,13 @@ export function buildPalette(sheet: ParsedSheet, custom: CustomCommandMap): Pale
       if (!sections.get(key)!.some((row) => row.text === r.line)) append(key, textRow(r.line));
     }
   };
+  addResets(table.limits.map((l) => ({ scope: l.scope, line: `:${l.label}=max` })));
+  const gearActions = sheet.catalog?.actions ?? [];
+  for (const a of gearActions) {
+    append(a.timing, ...a.lines.map(textRow), textRow(""));
+    if (a.limit) addResets([{ scope: a.limit.scope, line: `:${a.limit.label}=max` }]);
+  }
+  for (const line of benefitLines) append("誓約・リンク効果", textRow(line));
   let emitted = 0;
   for (const root of placement.roots) {
     const isPreplay = preplaySkill(sheet.skills[root]);
@@ -227,7 +238,8 @@ export function buildPalette(sheet: ParsedSheet, custom: CustomCommandMap): Pale
   ]) {
     const name = singleLineText(sheet.raw[`armament${slot}Name`]),
       note = singleLineText(sheet.raw[`armament${slot}Note`]);
-    if (name && note) append("アイテム効果", textRow(`${caption}：${name}。${note}`));
+    if (name && note && !gearActions.some((a) => a.slot === slot))
+      append("アイテム効果", textRow(`${caption}：${name}。${note}`));
   }
   append("判定", ...GENERAL_CHECKS.map((name) => checkRow(name)));
   for (const section of ["リアクション", "判定"]) {

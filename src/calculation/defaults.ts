@@ -7,7 +7,7 @@ export function createDefaultCalculationState(prepared: PreparedPalette, ensureF
   const choices: CalculationState["choices"] = [], flags = new Map<string, CalculationState["flags"][number]>();
   for (const target of prepared.targets) for (const modifier of prepared.modifiers) {
     if (!compatible(modifier, target)) continue;
-    const checked = target.kind === "damage", toggle = modifier.conditional;
+    const checked = target.kind === "damage" && !modifier.manualOnly, toggle = modifier.conditional;
     choices.push({ target: targetKey(target), modifier: modifierKey(modifier, prepared.modifiers), checked, toggle });
     if (checked && toggle && !flags.has(modifier.flag)) {
       const name = ensureFlag(modifier.flag); flags.set(modifier.flag, { key: modifier.flag, name, actual: name });

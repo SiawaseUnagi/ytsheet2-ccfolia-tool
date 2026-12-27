@@ -1,3 +1,6 @@
+import { assignUsageLabels } from "../palette/usageLabels";
+import { applyUsageOverrides } from "../palette/usageOverrides";
+import { resolveCatalog } from "../catalog/resolve";
 import { safeNumber } from "../utils/safeNumber";
 import { normalizeText } from "../utils/normalizeText";
 import type { ParsedSheet, WeaponData, YtSkill } from "./types";
@@ -36,6 +39,8 @@ function parseSkills(raw: Record<string, unknown>): YtSkill[] {
         return {
           name: normalizeText(String(o.name ?? "")),
           level: safeNumber(o.lv, 1),
+          ...(o.type || o.source ? { source: normalizeText(String(o.type || o.source)) } : {}),
+          ...(o.category ? { category: normalizeText(String(o.category)) } : {}),
           timing: normalizeText(String(o.timing ?? "")),
           judge: normalizeText(String(o.judge ?? "")),
           target: normalizeText(String(o.target ?? "")),
@@ -55,6 +60,8 @@ function parseSkills(raw: Record<string, unknown>): YtSkill[] {
     if (!name) continue;
     skills.push({
       name,
+      ...(raw[`skill${i}Type`] ? { source: getText(raw, `skill${i}Type`) } : {}),
+      ...(raw[`skill${i}Category`] ? { category: getText(raw, `skill${i}Category`) } : {}),
       level: pick(raw, [`skill${i}Lv`], 1),
       timing: getText(raw, `skill${i}Timing`),
       judge: getText(raw, `skill${i}Roll`),
@@ -148,6 +155,19 @@ export function parseYtsheet(raw: Record<string, unknown>, baseUrl: string): Par
     weapons: parseWeapons(raw),
     warnings,
   };
+  if (
+    [baseUrl, raw.sheetURL].some(
+      (url) =>
+        typeof url === "string" &&
+        /^https?:\/\/ar2ekapibarara\.sakura\.ne\.jp(?::\d+)?\//i.test(url),
+    )
+  ) {
+    for (const skill of parsed.skills) skill.strategy = true;
+  } else {
+    resolveCatalog(parsed);
+    parsed.skills = applyUsageOverrides(parsed.skills, warnings);
+    assignUsageLabels(parsed.skills, raw, warnings);
+  }
   if (parsed.skills.length === 0) warnings.push("スキル一覧を読み取れませんでした。");
   return parsed;
 }

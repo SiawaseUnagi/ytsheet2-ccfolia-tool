@@ -1,3 +1,4 @@
+import { catalogReady, showMatches } from "./catalog/ui";
 import { SheetGenerator } from "./output/generator";
 import { mountMainView } from "./editor/view";
 import { buildVariableText } from "./editor/variables";
@@ -214,6 +215,7 @@ export const sessionBridge = {
       unmapped: unmappedCalculation(snapshot.calculation, base.calculation),
       generatorVersion: snapshot.generatorVersion,
     };
+    showMatches(base.sheet);
     latest = json;
     latestSkillNames = unique(base.sheet.skills.map((s) => s.name));
     (document.getElementById("url") as HTMLInputElement).value = snapshot.url;
@@ -306,6 +308,7 @@ export const sessionBridge = {
       area("outjson").value,
       currentCalculation(),
     ]);
+    await catalogReady();
     const raw = await loadRawSheet();
     if (
       before !==
@@ -371,6 +374,7 @@ export const sessionBridge = {
         `自動で式にできない効果が${prepared.reviews.length}件あります。「式に加える補正」の要確認欄を確認してください。`,
       );
     warn.textContent = warnings.join("\n") || "OK";
+    showMatches(sheet);
     document.dispatchEvent(new Event("ytsheet:generated"));
   } catch (error) {
     warn.textContent = `出力失敗: ${String(error)}`;

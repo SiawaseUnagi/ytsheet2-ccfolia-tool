@@ -19,14 +19,14 @@ test('scenario reset restores max HP/MP/Fate and existing usage counters', () =>
   const text = generateSessionBase(raw, url, true).fields.palette;
   const reset = section(text, 'シナリオ終了時リセット');
   assert.deepEqual(reset.trim().split('\n').slice(0, 3), [':HP=max', ':MP=max', ':フェイト=max']);
-  assert.match(reset, /^:全判定テスト=1$/m);
+  assert.match(reset, /^:全判定テスト=max$/m);
   assert.doesNotMatch(reset, /^:(?:HP|MP|フェイト)=\d+$/m);
   assert.doesNotMatch(reset, /^:(?:試験ポーション|判定BD|所持金)=/m);
   const next = structuredClone(raw);
   next.hpTotal = '60'; next.mpTotal = '70'; next.fateTotal = '6';
   next.skill.find(s => s.name === '全判定テスト').lv = '2';
   assert.match(section(generateSessionBase(next, url, false).fields.palette,
-    'シナリオ終了時リセット'), /^:HP=max\n:MP=max\n:フェイト=max\n:全判定テスト=2$/m);
+    'シナリオ終了時リセット'), /^:HP=max\n:MP=max\n:フェイト=max\n:全判定テスト=max$/m);
 });
 
 test('only the general 判定 block changes to >=? in both raw and prepared output', () => {

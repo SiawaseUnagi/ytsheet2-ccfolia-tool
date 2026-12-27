@@ -1,3 +1,4 @@
+import { catalogReady } from "../catalog/ui";
 import { fetchYtsheetJson } from "../ytsheet/fetchYtsheet";
 import {
   BrowserSaves,
@@ -187,7 +188,8 @@ export function mountSessionTools(bridge: SessionBridge): void {
       report(error);
     }
   };
-  resume.onclick = () => {
+  resume.onclick = async () => {
+    await catalogReady();
     if (isBusy()) return;
     try {
       const file = browserFile(select.value);
@@ -233,6 +235,7 @@ export function mountSessionTools(bridge: SessionBridge): void {
     try {
       if (file.size > MAX_FILE_BYTES) throw new Error("4MB以内の保存ファイルを選んでください。");
       const data = parseSaveFile(await file.text());
+      await catalogReady();
       if (!confirmReplace()) return;
       bridge.restore(data.current);
       remember(data, false);
@@ -353,6 +356,8 @@ export function mountSessionTools(bridge: SessionBridge): void {
             throw new Error("手編集と重なるすべての箇所で、残す内容を選んでください。");
           const result = planSessionUpdate(before, raw, choices),
             file = fileFor(result.next, before);
+          if (JSON.stringify(result.fresh.fields) !== JSON.stringify(plan.fresh.fields))
+            throw new Error("確認中に辞書か照合結果が変わりました。もう一度「更新を反映」で確認してください。");
           // The old state and new state are stored together BEFORE changing the visible editor.
           store().write(file);
           bridge.restore(file.current);

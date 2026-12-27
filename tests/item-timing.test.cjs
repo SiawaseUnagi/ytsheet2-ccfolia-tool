@@ -72,7 +72,7 @@ test('channel/dance stays in two timings; ordinary cover/move is moved only once
  assert.ok(setup.indexOf('《チャネリング》1を使用。')<setup.indexOf('《セイクリッドダンス》2を使用。'));
  assert.ok(setup.includes('セットアッププロセスで《セイクリッドダンス》2を使用。'));assert.ok(major.includes('《セイクリッドダンス》2を使用。'));
  assert.ok(dr.indexOf('《カバーリング》1を使用。')<dr.indexOf('《カバームーブ》2を使用。'));
- assert.equal(count(p,'《カバームーブ》2を使用。'),1);assert.equal(count(section(p,'シナリオ終了時リセット'),':セイクリッドダンス=2'),1);
+ assert.equal(count(p,'《カバームーブ》2を使用。'),1);assert.equal(count(section(p,'シナリオ終了時リセット'),':セイクリッドダンス=max'),1);
  const status=buildStatus(s,{});assert.equal(status.filter(x=>x.label==='セイクリッドダンス').length,1);
 });
 test('name-based behaviour works without hardcoded skill names and without source reordering',()=>{
