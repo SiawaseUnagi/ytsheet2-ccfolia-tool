@@ -1,0 +1,249 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const out = require("./compile.cjs")();
+const load = (k) => require(path.join(out, k + ".js"));
+const { SheetGenerator } = load("output/generator");
+const { planSessionUpdate } = load("session/generation");
+const { parseYtsheet } = load("ytsheet/parseYtsheet");
+const url = "https://yutorize.work/ytsheet/ar2e/?id=rw";
+const entity = (name, effect, more = {}) => ({
+  name,
+  effect,
+  lv: 1,
+  timing: "メジャー",
+  judge: "自動成功",
+  target: "単体",
+  range: "20m",
+  usage: "―",
+  cost: 0,
+  ...more,
+});
+const passive = (name, effect, more = {}) => entity(name, effect, { timing: "パッシブ", ...more });
+const combo = (name, target, effect, more = {}) =>
+  entity(name, "《" + target + "》と同時に使用する。" + effect, {
+    timing: "《" + target + "》",
+    ...more,
+  });
+function input(skill, extra = {}) {
+  return {
+    id: "rw",
+    characterName: "試験",
+    level: 5,
+    hpTotal: 30,
+    mpTotal: 60,
+    fateTotal: 5,
+    skill,
+    ...extra,
+  };
+}
+function make(skills, extra = {}) {
+  const raw = input(skills, extra),
+    copy = structuredClone(raw);
+  const g = new SheetGenerator(raw, url),
+    r = g.newOutput(true);
+  assert.deepEqual(raw, copy);
+  return {
+    g,
+    raw,
+    r,
+    skills: g.sheet.skills,
+    text: r.fields.palette,
+    mods: r.prepared.modifiers,
+    status: r.fields.statusEdit,
+  };
+}
+const source = entity("支援", "前置き。その判定に＋１Ｄする。あなたを対象に選択できない。", {
+  lv: 5,
+  usage: "シナリオ[SL+1]回",
+});
+const change = passive(
+  "増強",
+  "《他の技》2で取得可能。《支援》の「効果」の「その判定に+1Dする」を「その判定に+2Dする」に変更する。",
+);
+test("部分置換は取得条件に書かれた名前に引きずられず、対象の前後・回数・スキル順を維持する", () => {
+  for (const list of [
+    [change, source],
+    [source, change],
+  ]) {
+    const { text, mods, status, r } = make(list);
+    assert.match(
+      text,
+      /前置き。その判定に\+2Dする（《増強》適用済）。あなたを対象に選択できない。/,
+    );
+    assert.equal(mods.length, 0);
+    assert.match(status, /支援\t6\t6/);
+    assert.doesNotMatch(status, /増強/);
+    assert.equal(text.split(":支援=max").length, 2);
+    assert.ok(!r.prepared.reviews.some((r) => r.source === "増強"));
+  }
+});
+test("連携は二つの独立した宣言。コスト、発動回数、元のロールを混ぜない", () => {
+  const cast = entity("術", "フェイトを3点消費。対象のHPを1D点回復する。クリティカル：消費なし", {
+    usage: "シーン2回",
+    cost: 4,
+  });
+  const via = combo(
+    "連携",
+    "術",
+    "《術》の効果を「フェイトを1点消費。対象のHPを3D点回復する」に変更する。",
+    { usage: "シナリオ1回", cost: 2 },
+  );
+  const { text, status, r } = make([cast, via]);
+  const blocks = text.split("\n\n").filter((b) => b.includes("《術》1を使用。"));
+  assert.equal(blocks.length, 2);
+  assert.match(blocks[0], /:MP-4\n:フェイト-3/);
+  assert.match(blocks[0], /\(1\)D HP回復量/);
+  assert.match(blocks[1], /:MP-6\n:フェイト-1\n:連携-1/);
+  assert.match(blocks[1], /\(3\)D HP回復量/);
+  assert.equal(blocks.filter((b) => b.includes("クリティカル：消費なし")).length, 2);
+  assert.match(status, /術\t2\t2/);
+  assert.match(status, /連携\t1\t1/);
+  for (const reset of [":術=max", ":連携=max"]) assert.equal(text.split(reset).length, 2);
+  assert.equal(r.prepared.targets.filter((t) => t.skillName === "術").length, 2);
+});
+test("引用の句点・入れ子を保護。併用の追加補正は元の技に帰属し、自動でフラグを作らない", () => {
+  const cast = entity("手当", "所持金を100G消費。あらゆる判定に+1Dする。");
+  const via = combo(
+    "強化剤",
+    "手当",
+    "《手当》の効果を「所持金を200G消費。「部位：頭」の印。あらゆる判定に+1D、攻撃のダメージに+1Dする」に変更する。",
+  );
+  const { text, mods, status } = make([cast, via]);
+  assert.equal(mods.length, 2);
+  assert.ok(mods.every((m) => m.source === "手当"));
+  assert.equal(mods.filter((m) => m.kinds.includes("check")).length, 1);
+  assert.ok(
+    mods.some((m) => m.kinds.includes("damage") && m.manualOnly && m.variantName === "強化剤"),
+  );
+  assert.doesNotMatch(status, /強化剤|手当/);
+  assert.match(text, /「部位：頭」の印。/);
+  assert.deepEqual(text.match(/:所持金-\d+/g), [":所持金-100", ":所持金-200"]);
+});
+test("パッシブ置換と追記を重ね、追記側のSLを用いる。表示用注記を計算に混ぜない", () => {
+  const cast = entity("戦技", "武器攻撃のダメージに+[SL×3]する。クリティカル：追加あり", { lv: 5 });
+  const replace = passive("広域", "《戦技》の「武器攻撃」を「攻撃」に変更する。");
+  const add = passive("拡張", "《戦技》の効果に「命中判定に+[SL×2]する」を追加する。", { lv: 2 });
+  const { text, mods, skills } = make([add, cast, replace]);
+  assert.match(
+    text,
+    /攻撃のダメージに\+\[SL×3\]する（《広域》適用済）。命中判定に\+\[2×2\]する（《拡張》適用済）。クリティカル/,
+  );
+  assert.deepEqual(
+    mods.map((m) => m.amount.fixed),
+    ["15", "4"],
+  );
+  assert.ok(mods.every((m) => m.source === "戦技" && !m.effect.includes("適用済")));
+  assert.doesNotMatch(skills[1].effect, /適用済/);
+});
+test("条件付き・変更箇所不明・対象なし・競合・同名複数は保留し、引用中の費用や補正を作らない", () => {
+  const altered = { ...source, effect: "キャラシ独自の文。" };
+  const conditional = { ...change, effect: "条件を満たしている時に有効。" + change.effect };
+  const conflict = { ...change, name: "別の増強", effect: change.effect.replace("+2D", "+3D") };
+  for (const rows of [
+    [change, altered],
+    [conditional, source],
+    [change],
+    [change, source, { ...source }],
+    [change, conflict, source],
+  ]) {
+    const { text, g, mods } = make(rows);
+    assert.ok(!text.includes("適用済"));
+    assert.ok(g.sheet.warnings.some((w) => w.includes("要確認")));
+    assert.ok(!mods.some((m) => m.source.includes("増強")));
+  }
+  const missing = make([
+    combo(
+      "調整",
+      "異なる技",
+      "《異なる技》の効果を「所持金を400G消費。あらゆる判定に+1Dする」に変更する。",
+    ),
+  ]);
+  assert.doesNotMatch(missing.text, /:所持金-400/);
+  assert.equal(missing.mods.length, 0);
+});
+test("装備のスキル指定にも対応。書き換えを適用した後の消費額だけを出す", () => {
+  const { text } = make([entity("作成", "所持金を100G消費。")], {
+    armamentHandRName: "試験の道具",
+    armamentHandRNote: "パッシブ。《作成》(資料)の「効果」を「所持金を500G消費する」に変更する。",
+  });
+  assert.match(text, /所持金を500G消費する（《試験の道具》適用済）。/);
+  assert.deepEqual(text.match(/:所持金-\d+/g), [":所持金-500"]);
+});
+test("使用制限の変更を表示し、ストラテジーには通常版の変更を持ち込まない", () => {
+  const { text } = make([
+    passive("プリペアード", "使用回数を変更する。"),
+    entity("パリペイティア", "振り直す。", { usage: "シーン1回" }),
+  ]);
+  assert.match(text, /使用条件：シーン2回（《プリペアード》適用済）/);
+  const strategy = parseYtsheet(
+    input([source, change]),
+    "https://ar2ekapibarara.sakura.ne.jp/ytsheet2/ar2e/?id=rw",
+  );
+  assert.equal(strategy.skills[0].effect, source.effect);
+  assert.equal(strategy.skills[0].displayEffect, undefined);
+});
+test("シート更新で付け外ししても原文は不変、手編集は維持する", () => {
+  const { g, r } = make([source]);
+  const old = {
+    key: g.key,
+    url,
+    useFormula: true,
+    raw: g.raw,
+    base: r.fields,
+    working: { ...r.fields, palette: r.fields.palette + "\n自分の控え" },
+    calculation: r.calculation,
+  };
+  const add = planSessionUpdate(old, input([source, change]));
+  assert.equal(add.conflicts.length, 0);
+  assert.equal(add.next.working.palette.split("（《増強》適用済）").length, 2);
+  assert.match(add.next.working.palette, /自分の控え/);
+  const remove = planSessionUpdate(add.next, input([source]));
+  assert.doesNotMatch(remove.next.working.palette, /適用済/);
+  assert.match(remove.next.working.palette, /自分の控え/);
+});
+
+test("同時使用の消費は引用の外だけを合算し、複数の同系スキルに別々に適用する", () => {
+  const rows = ["火", "水"].map((v) => entity("魔法：" + v, "フェイトを1点消費。印をつける。"));
+  const via = combo(
+    "連続",
+    "魔法：～～",
+    "フェイトを1点消費。そのスキルの「効果」に「魔術判定に+[SL×2]する」を追加する。",
+    { lv: 3 },
+  );
+  const { text, mods, g, raw, r } = make([...rows, via]);
+  assert.equal(text.split("（《連続》適用済）").length - 1, 2);
+  assert.deepEqual(text.match(/:フェイト-\d+/g), [
+    ":フェイト-1",
+    ":フェイト-2",
+    ":フェイト-1",
+    ":フェイト-2",
+  ]);
+  assert.equal(mods.filter((m) => m.amount.fixed === "6").length, 2);
+  const old = {
+    key: g.key,
+    url,
+    useFormula: true,
+    raw,
+    base: r.fields,
+    working: r.fields,
+    calculation: r.calculation,
+  };
+  const same = planSessionUpdate(old, raw);
+  assert.ok(!same.changes.some((t) => t.includes("記載が変更") || t.includes("スキル追加")));
+});
+test("本文の対象変更に連動する射程や対象欄は併用時だけ変更する", () => {
+  const cast = entity("射撃", "近くの対象に射撃攻撃を行う。", { judge: "命中判定" });
+  const via = combo(
+    "広範囲",
+    "射撃",
+    "《射撃》を「対象：場面」「射程：視界」に変更し、さらに「効果」の「近くの対象」を「対象」に変更する。",
+  );
+  const { skills, text } = make([cast, via]);
+  assert.equal(skills[0].range, "20m");
+  assert.equal(skills[2].range, "視界");
+  assert.match(
+    text,
+    /対象に射撃攻撃を行う（《広範囲》適用済）。 判定：命中判定 対象：場面 射程：視界/,
+  );
+});

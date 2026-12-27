@@ -6,6 +6,11 @@ export type YtSkill = {
   catalogId?: string;
   strategy?: boolean;
   usesLabel?: string;
+  /** Keep display-only attribution out of all formula and resource parsers. */
+  displayEffect?: string;
+  usageChangedBy?: string;
+  rewrite?: { own: string; handled: boolean };
+  variant?: { parent: number; via: YtSkill };
   timing: string;
   judge: string;
   target: string;
@@ -15,7 +20,14 @@ export type YtSkill = {
   effect: string;
 };
 
-export type WeaponData = { name: string; hit: number; hitDice: number; atk: number; atkDice: number; weaponAtk: number };
+export type WeaponData = {
+  name: string;
+  hit: number;
+  hitDice: number;
+  atk: number;
+  atkDice: number;
+  weaponAtk: number;
+};
 
 export type ParsedSheet = {
   raw: Record<string, unknown>;

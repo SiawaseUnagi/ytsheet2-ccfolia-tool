@@ -20,7 +20,7 @@ export function detectUsageLimit(skill: YtSkill): UsageLimit {
     (skill.strategy ||
       (!/パッシブ/.test(skill.timing) && !/(ラウンド|プロセス|防御中)[^。]*回/.test(usage)))
   )
-    match = normalizeEffect(skill.effect).matchAll(limit).next().value;
+    match = normalizeEffect(skill.rewrite?.own ?? skill.effect).matchAll(limit).next().value;
   if (!match) return null;
   const scope = match[1] === "シーン" ? "scene" : "scenario";
   const max = match[3] ? Number(match[3]) : skill.level + Number(match[2] ?? 0);

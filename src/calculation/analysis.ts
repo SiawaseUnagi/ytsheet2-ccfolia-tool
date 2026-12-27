@@ -7,6 +7,7 @@ import {
   type EffectScope,
 } from "./effectModifiers";
 import { supportRolls } from "./supportRolls";
+import { isRewriteText } from "../palette/effectRewrites";
 import { skillFlagName } from "../palette/skillResources";
 import { singleLineText } from "../utils/normalizeText";
 import { checkModifierNames, matchesCheckNames } from "./checkNames";
@@ -25,6 +26,7 @@ export type RollTarget = {
   suffix: string;
   skillName?: string;
   supportRole?: SupportRole;
+  variantName?: string;
   category?: string;
   skillSource?: string;
   skillTiming?: string;
@@ -44,6 +46,7 @@ export type Modifier = {
   amount: Amount;
   kinds: RollKind[];
   effectScope?: EffectScope;
+  variantName?: string;
   attack?: AttackKind;
   judge?: string;
   hitOnly?: boolean;
@@ -62,12 +65,12 @@ export type Review = { source: string; reason: string; effect: string };
 export type Analysis = { modifiers: Modifier[]; reviews: Review[] };
 
 export function attackKind(skill: YtSkill): AttackKind | undefined {
-  return directAttackKind(skill);
+  return skill.rewrite ? undefined : directAttackKind(skill);
 }
 
 export function skillRolls(skill: YtSkill, index: number, reviews: Review[]): RollTarget[] {
   const effect = normalizeEffect(skill.effect);
-  if (/パッシブ|アイテム/.test(skill.timing)) return [];
+  if (skill.rewrite || /パッシブ|アイテム/.test(skill.timing)) return [];
   const targets: RollTarget[] = [];
   const attack = attackKind(skill);
   const category = skillCategory(skill);
@@ -85,6 +88,7 @@ export function skillRolls(skill: YtSkill, index: number, reviews: Review[]): Ro
       skillName: skill.name,
       attack,
       supportRole,
+      variantName: skill.variant?.via.name,
       category,
       skillSource: skill.source,
       skillJudge: skill.judge,
@@ -266,6 +270,23 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
   }
   for (const source of sources) {
     if (source.skill && isBearUp(source.name)) continue;
+    if (source.skill?.rewrite) {
+      if (!source.skill.rewrite.handled)
+        reviews.push({
+          source: source.name,
+          reason:
+            "効果の変更先・適用条件を確認してください。変更文の中の数値は補正に含めていません。",
+          effect: source.effect,
+        });
+      continue;
+    }
+    if (!source.skill?.strategy && isRewriteText(source.effect, source.timing)) continue;
+    if (
+      source.skill &&
+      /あなたを対象に選択できない/.test(source.effect) &&
+      /その判定に/.test(source.effect)
+    )
+      continue;
     const full = normalizeEffect(`${source.effect} ${source.usage}`);
     if (!relevantBonus(full)) continue;
     const hasEffectRoll =
@@ -301,6 +322,15 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
       let clauseStart = 0;
       for (const m of sentence.matchAll(/に\s*([+\-])\s*/g)) {
         const prefix = sentence.slice(clauseStart, m.index);
+        if (/(?:1点|1個)につき|ごとに/.test(prefix) && !source.skill?.strategy) {
+          reviews.push({
+            source: source.name,
+            reason: "消費量などで変わるため、実際の数を選んで加算してください。",
+            effect: source.effect,
+          });
+          found = true;
+          continue;
+        }
         const parsed = leadingAmount(sentence.slice(m.index! + m[0].length), source.level, true);
         if (!parsed || !/^(?:点|する|し[、,]|させ|$|[、,」])/.test(parsed.rest)) continue;
         // Do not inherit "damage" or "check" from an earlier +1 clause into a defence/initiative clause.
@@ -392,6 +422,33 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
               /^(?:HP|MP|CL|フェイト|攻撃力|移動力)$/.test(source.name)
             ? `${source.name}_補正`
             : source.name;
+        const variant = source.skill?.variant;
+        const variantName = variant?.via.name;
+        // The ordinary and combined cast may grant the very same bonus.
+        // Offer it once under the cast's name, and isolate combination-only additions.
+        const attribute = /[〈<]([^〉>]+)[〉>]属性/.exec(prefix)?.[1];
+        if (variant) {
+          const signature = (x: Partial<Modifier>) =>
+            JSON.stringify([
+              x.kinds,
+              x.judge,
+              x.hitOnly,
+              x.attack,
+              x.magicOnly,
+              x.effectScope,
+              x.attribute,
+              x.amount,
+            ]);
+          const shared = signature({ ...type, attribute, amount });
+          if (
+            modifiers.some(
+              (m) => m.id.startsWith(`skill-${variant.parent}-`) && signature(m) === shared,
+            )
+          ) {
+            found = true;
+            continue;
+          }
+        }
         modifiers.push({
           id: `${source.id}-${modifiers.length}`,
           source: source.name,
@@ -402,9 +459,12 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
           amount,
           kinds: type.kinds,
           ...type,
-          attribute: /[〈<]([^〉>]+)[〉>]属性/.exec(prefix)?.[1],
-          flag,
-          conditional,
+          attribute,
+          flag: variant
+            ? `${flag}_併用${sheet.skills.filter((v) => v.variant?.parent === variant.parent).length > 1 ? sheet.skills.indexOf(source.skill!) + 1 : ""}`
+            : flag,
+          ...(variantName ? { variantName, manualOnly: true } : {}),
+          conditional: !!variant || conditional,
           condition:
             conditionInText || conditional
               ? "条件・持続時間・適用対象を原文で確認してください。"
@@ -416,7 +476,7 @@ export function analyzeModifiers(sheet: ParsedSheet): Analysis {
       offset += sentence.length + 1;
     }
 
-    if (!found && !hasEffectRoll)
+    if (!found && !hasEffectRoll && !source.skill?.variant)
       reviews.push({
         source: source.name,
         reason: "補正の対象または数式を確定できません。手動で調整してください。",
@@ -433,6 +493,8 @@ export function compatible(modifier: Modifier, target: RollTarget): boolean {
   if (modifier.effectScope && !matchesEffect(modifier.effectScope, target)) return false;
   if (modifier.attribute && modifier.attribute !== target.attribute) return false;
   if (modifier.onlySkill && modifier.onlySkill !== target.skillName) return false;
+  if (modifier.onlySkill && modifier.variantName && modifier.variantName !== target.variantName)
+    return false;
   if (modifier.magicOnly && !target.magic) return false;
   if (modifier.penetrationOnly && !/貫通/.test(target.suffix)) return false;
   if (modifier.diceOnly && target.base.dice === "0") return false;

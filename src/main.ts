@@ -32,8 +32,7 @@ import { switchParameterMode } from "./editor/parameterMode";
 mountMainView();
 
 let latest = "",
-  latestVars = "",
-  latestSkillNames: string[] = [];
+  latestVars = "";
 let disposeCalculationEditor: CalculationEditor | undefined;
 let activeSource:
   | {
@@ -54,9 +53,6 @@ let activeSource:
   | undefined;
 const BASE_STATUS_LABELS = CORE_STATUS_LABELS;
 const area = (id: string) => document.getElementById(id) as HTMLTextAreaElement;
-function unique(values: string[]): string[] {
-  return [...new Set(values.filter(Boolean))];
-}
 function isCurrentConsumableLabel(label: string): boolean {
   return activeSource?.generator.isConsumable(label) ?? false;
 }
@@ -110,7 +106,7 @@ function refreshVariableHelpers(): void {
   latestVars = buildVariableText(
     parseStatusText(area("statusEdit").value),
     parseParamsText(area("paramsEdit").value),
-    latestSkillNames,
+    currentCalculation().flags.flatMap((f) => (f.actual && !f.retired ? [f.actual] : [])),
     isCurrentConsumableLabel,
   );
   area("vars").value = latestVars;
@@ -225,7 +221,6 @@ export const sessionBridge = {
     };
     showMatches(base.sheet);
     latest = json;
-    latestSkillNames = unique(base.sheet.skills.map((s) => s.name));
     (document.getElementById("url") as HTMLInputElement).value = snapshot.url;
     area("json").value = "";
     (document.getElementById("useYtsheetStyleParams") as HTMLInputElement).checked =
@@ -234,7 +229,6 @@ export const sessionBridge = {
     area("paramsEdit").value = snapshot.working.paramsEdit;
     area("palette").value = snapshot.working.palette;
     area("outjson").value = json;
-    refreshVariableHelpers();
     disposeCalculationEditor = mountCalculationEditor(
       document.getElementById("calculationEditor")!,
       base.prepared,
@@ -247,6 +241,7 @@ export const sessionBridge = {
       },
       snapshot.calculation,
     );
+    refreshVariableHelpers();
     document.getElementById("warn")!.textContent =
       [...base.warnings, ...baselineNotice(snapshot.generatorVersion)].join("\n") ||
       "保存内容を復元しました。";
@@ -342,7 +337,6 @@ export const sessionBridge = {
     // Build and validate the complete result before replacing the existing editor.
     disposeCalculationEditor?.();
     latest = json;
-    latestSkillNames = unique(sheet.skills.map((s) => s.name));
     activeSource = {
       generator,
       raw: generator.raw,

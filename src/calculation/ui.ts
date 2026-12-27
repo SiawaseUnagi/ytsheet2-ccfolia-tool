@@ -17,7 +17,7 @@ function describe(modifier: Modifier): string {
   if (modifier.amount.dice !== "0") p.push(`ダイス ${modifier.amount.dice}`);
   if (modifier.amount.fixed !== "0" || modifier.amount.fixedExpression) p.push(`固定値 ${modifier.amount.fixedExpression ?? modifier.amount.fixed}`);
   const origin = modifier.origin === "inventory" ? "（アイテム）" : modifier.level === undefined ? "（装備）" : `（スキルレベル${modifier.level}）`;
-  return `${modifier.source}${origin}：${p.join(" / ")}`;
+  return `${modifier.source}${origin}${modifier.variantName?`（《${modifier.variantName}》併用時のみ）`:""}：${p.join(" / ")}`;
 }
 
 /** Save/restore uses semantic keys, not the source sheet's shifting row numbers. */

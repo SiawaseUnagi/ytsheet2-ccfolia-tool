@@ -14,7 +14,7 @@ export function resourceCommands(skill: YtSkill): string[] {
   const result: string[] = [];
   const cost = numericValue(skill.cost);
   if (cost !== undefined && cost > 0) result.push(`:MP-${cost}`);
-  const text = normalizeEffect(`${skill.usage}。${skill.effect}`);
+  const text = normalizeEffect(`${skill.usage}。${skill.rewrite?.own ?? skill.effect}`);
   const statements = text
     .split("。")
     .filter(

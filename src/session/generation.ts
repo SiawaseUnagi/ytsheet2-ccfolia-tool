@@ -75,8 +75,10 @@ export function planSessionUpdate(
   ]) {
     if (String(a ?? "") !== String(b ?? "")) changes.push(`${label}：${a ?? "―"} → ${b ?? "―"}`);
   }
-  const priorSkills = new Map(previous.skills.map((s) => [s.name, s]));
+  // Alternate declarations are output for one learned skill, not extra acquisitions.
+  const priorSkills = new Map(previous.skills.filter(s=>!s.variant).map((s) => [s.name, s]));
   for (const skill of current.skills) {
+    if (skill.variant) continue;
     const prior = priorSkills.get(skill.name);
     if (!prior) changes.push(`スキル追加：《${skill.name}》${skill.level}`);
     else if (skill.level !== prior.level)
@@ -85,7 +87,7 @@ export function planSessionUpdate(
       changes.push(`《${skill.name}》：効果・コストなどの記載が変更されています。`);
   }
   for (const skill of previous.skills)
-    if (!current.skills.some((s) => s.name === skill.name))
+    if (!skill.variant && !current.skills.some((s) => !s.variant && s.name === skill.name))
       changes.push(`スキル削除・改名：《${skill.name}》（手編集と重なる部分は確認してください）`);
   for (const [name, cells] of fresh.reset)
     changes.push(`${name}：更新後 ${cells[1]} / ${cells[2]}`);

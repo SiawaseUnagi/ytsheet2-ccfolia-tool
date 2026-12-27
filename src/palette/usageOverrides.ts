@@ -98,7 +98,7 @@ export function applyUsageOverrides(skills: YtSkill[], warnings: string[]): YtSk
         "《フェイタルバスター》により、$1は解除されない。",
       );
     }
-    changes.set(target, { ...target, usage, effect });
+    changes.set(target, { ...target, usage, effect, usageChangedBy:modifier.name });
   }
   return skills.map((s) => changes.get(s) ?? s);
 }

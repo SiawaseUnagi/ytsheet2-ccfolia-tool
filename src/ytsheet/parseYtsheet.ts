@@ -1,4 +1,5 @@
 import { assignUsageLabels } from "../palette/usageLabels";
+import { applyEffectRewrites } from "../palette/effectRewrites";
 import { applyUsageOverrides } from "../palette/usageOverrides";
 import { resolveCatalog } from "../catalog/resolve";
 import { safeNumber } from "../utils/safeNumber";
@@ -166,7 +167,14 @@ export function parseYtsheet(raw: Record<string, unknown>, baseUrl: string): Par
   } else {
     resolveCatalog(parsed);
     parsed.skills = applyUsageOverrides(parsed.skills, warnings);
-    assignUsageLabels(parsed.skills, raw, warnings);
+    parsed.skills = applyEffectRewrites(parsed.skills, parsed.raw, warnings);
+    assignUsageLabels(
+      parsed.skills.filter((s) => !s.variant),
+      raw,
+      warnings,
+    );
+    for (const skill of parsed.skills)
+      if (skill.variant) skill.usesLabel = parsed.skills[skill.variant.parent].usesLabel;
   }
   if (parsed.skills.length === 0) warnings.push("スキル一覧を読み取れませんでした。");
   return parsed;

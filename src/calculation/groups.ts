@@ -10,13 +10,13 @@ export function groupCalculationTargets(targets: RollTarget[], modifiers: Modifi
   for (const target of targets) {
     const shared = target.kind === "check" && !target.skillName;
     const key = shared || target.skillName ? JSON.stringify([
-      target.skillName ?? "", target.kind, target.judge, target.suffix, target.base.dice, target.base.fixed,
+      target.skillName ?? "", target.variantName, target.kind, target.judge, target.suffix, target.base.dice, target.base.fixed,
       target.attack, target.magic, target.attribute,
       modifiers.filter(m => compatible(m, target)).map(m => m.id),
     ]) : `single:${target.id}`;
     let group = groups.get(key);
     if (!group) {
-      group = { title: shared ? target.suffix : target.title, targets: [] };
+      group = { title: shared ? target.suffix : target.title+(target.variantName?`（《${target.variantName}》併用）`:""), targets: [] };
       groups.set(key, group);
     }
     group.targets.push(target);

@@ -1,27 +1,33 @@
 import { CORE_STATUS_LABELS as BASE_STATUS_LABELS } from "../resources/labels";
 import { DEFAULT_CONSUMABLES } from "../items/consumables";
-type NamedValue = { label?: unknown };
+import type { ParameterRow, StatusRow } from "./rows";
 const DEFAULT_CONSUMABLE_LABELS = DEFAULT_CONSUMABLES.map((item) => item.label);
-function labelOf(item: unknown): string | null {
-  const label = (item as NamedValue)?.label;
-  return typeof label === "string" && label.trim() ? label.trim() : null;
-}
 function unique(values: string[]): string[] {
   return [...new Set(values.filter(Boolean))];
 }
 export function buildVariableText(
-  status: unknown[],
-  params: unknown[],
-  skillNames: string[],
+  status: StatusRow[],
+  params: ParameterRow[],
+  flagNames: string[],
   isCurrentConsumableLabel: (label: string) => boolean,
 ): string {
-  const statusLabels = unique(status.map(labelOf).filter((v): v is string => !!v)),
-    paramLabels = unique(params.map(labelOf).filter((v): v is string => !!v));
+  const statusLabels = unique(status.map((row) => row.label.trim())),
+    paramLabels = unique(params.map((row) => row.label.trim()));
+  // A skill name is not a flag. Only a bound correction with a real, uncapped
+  // status may offer ON/OFF commands. Counters remain available below.
+  const bound = new Set(flagNames);
+  const allSkillFlags = unique(
+    status
+      .filter(
+        ({ label, max }) =>
+          bound.has(label) &&
+          Number(max) === 0 &&
+          !BASE_STATUS_LABELS.includes(label) &&
+          !isCurrentConsumableLabel(label),
+      )
+      .map((row) => row.label),
+  );
   const consumableLabels = statusLabels.filter(isCurrentConsumableLabel),
-    extraStatusFlags = statusLabels.filter(
-      (label) => !BASE_STATUS_LABELS.includes(label) && !isCurrentConsumableLabel(label),
-    );
-  const allSkillFlags = unique([...skillNames, ...extraStatusFlags]),
     optionalConsumableLabels = consumableLabels.filter(
       (label) => !DEFAULT_CONSUMABLE_LABELS.includes(label),
     );

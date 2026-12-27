@@ -39,13 +39,18 @@ function extraInfo(skill: YtSkill): string {
     parts.push(`判定：${skill.judge}`);
   if (shouldShowTargetInput(skill)) parts.push(`対象：${skill.target}`);
   if (hasText(skill.range)) parts.push(`射程：${skill.range}`);
-  if (hasText(skill.usage)) parts.push(`使用条件：${skill.usage}`);
+  if (hasText(skill.usage))
+    parts.push(
+      `使用条件：${skill.usage}${skill.usageChangedBy ? `（《${skill.usageChangedBy}》適用済）` : ""}`,
+    );
   return parts.length ? ` ${parts.join(" ")}` : "";
 }
 
 function effectText(skill: YtSkill): string {
-  const effect = hasText(skill.effect) ? skill.effect : "";
-  return `${effect}${extraInfo(skill)}`.replace(/\s+/g, " ").trim();
+  const effect = skill.displayEffect ?? (hasText(skill.effect) ? skill.effect : "");
+  const condition = skill.variant?.via.usage;
+  const additional = condition && hasText(condition) ? ` 併用条件：${condition}` : "";
+  return `${effect}${extraInfo(skill)}${additional}`.replace(/\s+/g, " ").trim();
 }
 
 function passiveLine(skill: YtSkill): string {
@@ -83,13 +88,33 @@ export function skillToLines(skill: YtSkill, custom: CustomCommandMap) {
   if (isPassive) {
     lines.push(passiveLine(skill));
   } else {
-    const prefix = timingPhrase(skill.timing);
+    const via = skill.variant?.via;
+    const prefix = (via ? `【《${via.name}》${via.level}併用】` : "") + timingPhrase(skill.timing);
     lines.push(`${prefix}《${skill.name}》${skill.level}を使用。${body}`.trim());
     if (c?.use?.length) lines.push(...c.use);
     else lines.push(...resourceCommands(skill));
+    if (via) {
+      const costs = custom[via.name]?.use ?? resourceCommands(via);
+      for (const command of costs) {
+        const debit = /^:(MP|フェイト|HP|所持金|EP)-(\d+)$/.exec(command);
+        const i = debit
+          ? lines.findIndex((l) => new RegExp("^:" + debit[1] + "-[0-9]+$").test(l))
+          : -1;
+        if (debit && i >= 0)
+          lines[i] = `:${debit[1]}-${Number(lines[i].split("-")[1]) + Number(debit[2])}`;
+        else lines.push(command);
+      }
+      const uses = detectUsageLimit(via);
+      if (uses && !custom[via.name]?.use) {
+        const label = via.usesLabel ?? via.name;
+        lines.push(`:${label}-1`);
+        resets.push({ scope: uses.scope, line: `:${label}=max` });
+      }
+    }
     if (shouldShowTargetInput(skill)) lines.push("対象：");
-    const judge = judgementCommand(skill), primary = checkFormula(skill.judge);
-    const identification = enemyLoreCheck(skill);
+    const judge = judgementCommand(skill),
+      primary = checkFormula(skill.judge);
+    const identification = skill.rewrite ? undefined : enemyLoreCheck(skill);
     if (judge && (!identification || primary?.judge !== identification.judge)) {
       if (primary) checks.set(lines.length, primary);
       lines.push(judge);
@@ -103,7 +128,7 @@ export function skillToLines(skill: YtSkill, custom: CustomCommandMap) {
 
   const lim = detectUsageLimit(skill);
   if ((!isPassive || !skill.strategy) && !c?.use && lim) {
-    const counter=skill.usesLabel??skill.name;
+    const counter = skill.usesLabel ?? skill.name;
     lines.push(`:${counter}-1`);
     resets.push({ scope: lim.scope, line: `:${counter}=${skill.strategy ? lim.max : "max"}` });
   }

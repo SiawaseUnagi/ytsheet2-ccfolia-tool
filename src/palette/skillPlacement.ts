@@ -34,8 +34,13 @@ export function planSkillPlacement(skills: YtSkill[]): SkillPlacement {
   const parents = new Map<number, number>(), warnings: string[] = [];
   const proposed = new Map<number, { index: number; timing: string }>();
   const byName = new Map<string, number[]>();
-  skills.forEach((s, i) => byName.set(s.name, [...(byName.get(s.name) ?? []), i]));
   skills.forEach((s, i) => {
+    if(!s.variant) byName.set(s.name, [...(byName.get(s.name) ?? []), i]);
+  });
+  skills.forEach((s, i) => {
+    // Simultaneous rewrites are emitted immediately below the normal cast.
+    if(s.variant){parents.set(i,s.variant.parent);return;}
+    if(s.rewrite)return;
     const names = simultaneousSkillNames(s), changes = alternateTimingUses(s);
     const mentionsTimingChange = /《[^》]+》\s*(?:が|を)[^。]*で(?:も)?\s*使用(?:可能|できる|することができる)/.test(clean(s.effect));
     if (changes.length || mentionsTimingChange) {
@@ -72,7 +77,8 @@ export function planSkillPlacement(skills: YtSkill[]): SkillPlacement {
     parents.delete(i); warnings.push(`《${skills[i].name}》：同時使用の参照が循環しているため、元のタイミングに残しました。`);
   }
   const children = new Map<number, number[]>(), roots: number[] = [];
-  skills.forEach((_, i) => {
+  skills.forEach((skill, i) => {
+    if(skill.rewrite?.handled&&!/パッシブ/.test(skill.timing))return;
     const parent = parents.get(i);
     if (parent === undefined) roots.push(i);
     else children.set(parent, [...(children.get(parent) ?? []), i]);

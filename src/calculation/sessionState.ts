@@ -26,6 +26,7 @@ export function targetKey(t: RollTarget): string {
     t.kind,
     t.judge ?? "",
     t.kind === "hpSet" ? "HP設定値（回復量とは別）" : t.suffix,
+    ...(t.variantName?[t.variantName]:[]),
   ]);
 }
 /** Exclude row numbers and computed SL amounts. Reordered/levelled skills retain their identity. */
@@ -58,6 +59,7 @@ export function modifierKey(m: Modifier, all: Modifier[]): string {
         x.diceOnly,
         x.onlySkill,
         x.attribute,
+        ...(x.variantName?[x.variantName]:[]),
       ]);
       const count = counts.get(signature) ?? 0;
       keys.set(x, `${signature}#${count}`);
