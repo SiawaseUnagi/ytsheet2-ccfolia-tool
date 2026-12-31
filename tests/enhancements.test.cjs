@@ -101,9 +101,9 @@ test('plain quantity-only notation remains without starter templates',()=>{
 for(const name of ['ベアアップ','ペアアップ']) test(name+' only affects dedicated spirit reaction; never appears as a modifier',()=>{
  const s=sheet({skill:[sk(name,'スキルに対するリアクションとして行なう【精神】判定に+1Dする。'),dance]});
  const p=buildPalette(s,{}).text;
- assert.ok(p.includes('回避判定\n({精神判定ダイス}+{判定BD}+{強心丹D}+1)D+{精神判定}>=0 【精神】判定（リアクション）'));
- assert.ok(p.includes('({精神判定ダイス}+{判定BD}+{強心丹D})D+{精神判定}>=0 【精神】判定\n'));
- assert.ok(p.includes('({精神判定ダイス}+{判定BD}+{強心丹D})D+{精神判定}>=0 【精神】判定'));
+ assert.ok(p.includes('回避判定\n({精神判定ダイス}+{判定BD}+{強心丹D}+1)D+{精神判定}+{判定バフ}>=0 【精神】判定（リアクション）'));
+ assert.ok(p.includes('({精神判定ダイス}+{判定BD}+{強心丹D})D+{精神判定}+{判定バフ}>=0 【精神】判定\n'));
+ assert.ok(p.includes('({精神判定ダイス}+{判定BD}+{強心丹D})D+{精神判定}+{判定バフ}>=0 【精神】判定'));
  assert.ok(!analyzeModifiers(s).modifiers.some(m=>m.source===name));
 });
 test('no Bear Up means no fixed reaction bonus',()=>assert.ok(!spiritReaction(sheet({})).includes('+1')));

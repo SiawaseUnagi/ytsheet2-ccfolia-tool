@@ -31,9 +31,12 @@ export function buildVariableText(
     optionalConsumableLabels = consumableLabels.filter(
       (label) => !DEFAULT_CONSUMABLE_LABELS.includes(label),
     );
+  // A resumed pre-update sheet may not have the fixed check bonus yet.
+  const checkBonus = statusLabels.includes("判定バフ") ? "+{判定バフ}" : "";
   const lines = [
     "### ■よく使う補正",
     "{判定BD}D",
+    ...(checkBonus ? ["{判定バフ}"] : []),
     "{命中BD}D",
     "{回避BD}D",
     "{ダメBD}D",
@@ -61,9 +64,9 @@ export function buildVariableText(
   lines.push(
     "",
     "### ■式の部品",
-    "({命中ダイス}+{判定BD}+{命中BD})D+{命中}",
-    "({回避ダイス}+{判定BD}+{回避BD})D+{回避}",
-    "({魔術判定ダイス}+{判定BD}+{命中BD})D+{魔術判定}",
+    "({命中ダイス}+{判定BD}+{命中BD})D+{命中}" + checkBonus,
+    "({回避ダイス}+{判定BD}+{回避BD})D+{回避}" + checkBonus,
+    "({魔術判定ダイス}+{判定BD}+{命中BD})D+{魔術判定}" + checkBonus,
     "({攻撃ダイス}+{ダメBD})D+{攻撃力}+{ダメバフ}",
     "c(-{物理防御力})",
     "c(-{魔法防御力})",

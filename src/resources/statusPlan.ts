@@ -6,6 +6,7 @@ import { detectUsageLimit } from "../palette/detectUsageLimit";
 import { ALL_CONSUMABLES, consumableCount, detectRiryokufu } from "../items/consumables";
 import { plainItemRaw, readConsumableTable, matchesConsumable } from "../items/tableConsumables";
 import type { StatusRow } from "../editor/rows";
+import { NUMERIC_FLAGS } from "./labels";
 
 export type ResourceKind = "resource" | "statistic" | "flag" | "consumable" | "uses" | "custom";
 export type Resource = StatusRow & {
@@ -44,8 +45,7 @@ export function buildStatusPlan(sheet: ParsedSheet, custom: CustomCommandMap = {
     safeNumber(sheet.raw.weightLimitItems, sheet.carry),
     "statistic",
   );
-  for (const name of ["判定BD", "命中BD", "回避BD", "ダメBD", "ダメバフ", "強心丹D"])
-    add(name, 0, 0, "flag", "zero");
+  for (const name of NUMERIC_FLAGS) add(name, 0, 0, "flag", "zero");
   const details = readConsumableTable(sheet.raw),
     table = details.items,
     plain = plainItemRaw(sheet.raw);

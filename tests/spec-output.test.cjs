@@ -4,7 +4,9 @@ const path = require("node:path");
 const out = require("./compile.cjs")();
 const { SheetGenerator } = require(path.join(out, "output/generator.js"));
 const { buildSpec } = require(path.join(out, "spec/buildSpec.js"));
-const { modifierKey, targetKey } = require(path.join(out, "calculation/sessionState.js"));
+const { locateSavedRanges, modifierKey, targetKey } = require(
+  path.join(out, "calculation/sessionState.js"),
+);
 const fixture = require("./calculation-fixture.cjs");
 
 const url = "https://yutorize.work/ytsheet/ar2e/?id=SpecTest";
@@ -214,6 +216,44 @@ test("武器と魔法の命中・ダメージ・属性はそれぞれの式で�
     buildSpec(weapon).text,
     /通常の武器攻撃.*\n\s*命中：9\+3D≒19\.5　ダメージ：13\+2D≒20/,
   );
+});
+
+test("判定バフは判定BDと独立し、命中・回避・識別に一度だけ加算する", () => {
+  for (const useFormula of [true, false]) {
+    const i = input(
+      character(
+        [skill("ボディブレイン", "エネミー識別を行なう。")],
+        { battleTotalAtk: 13, rollStr: 10, rollInt: 6 },
+      ),
+      useFormula,
+    );
+    i.statusEdit = i.statusEdit
+      .replace("判定BD\t0\t0", "判定BD 1 0")
+      .replace("判定バフ\t0\t0", "判定バフ 4 0");
+    const { text, warnings } = buildSpec(i);
+    assert.deepEqual(warnings, []);
+    assert.match(text, /回避：12\+4D≒26/);
+    assert.match(text, /命中：13\+4D≒27　ダメージ：13\+2D≒20/);
+    assert.match(text, /《ボディブレイン》.*筋力.*16\+4D≒30/);
+
+    const mage = input(fixture, useFormula);
+    mage.statusEdit = mage.statusEdit.replace("判定バフ\t0\t0", "判定バフ -5 0");
+    const debuffed = buildSpec(mage).text;
+    assert.match(debuffed, /回避：-2\+2D≒5/);
+    assert.match(debuffed, /《水の魔法》.*\n\s*命中：4\+3D≒14\.5　ダメージ：5\+7D≒29\.5/);
+    assert.match(debuffed, /《ヒール》　HP 18\+3D≒28\.5/);
+  }
+});
+
+test("旧保存の判定バフなしの式は元の値で表示し、現行の未定義変数とは区別する", () => {
+  const i = input(character([], { battleTotalAtk: 13 }));
+  const baseline = buildSpec(i).text;
+  i.statusEdit = i.statusEdit.replace(/^判定バフ\t0\t0\n/m, "");
+  assert.match(buildSpec(i).text, /回避：要確認/);
+  i.palette = i.palette.replaceAll("+{判定バフ}", "");
+  const saved = locateSavedRanges(i.generator.prepared, i.palette);
+  i.edited = new Set(saved.ranges.filter((r) => r.edited).map((r) => r.id));
+  assert.equal(buildSpec(i).text, baseline);
 });
 
 test("チャパレで選んだ回復補正は対象のHP回復だけに加え、MP回復と蘇生を区別する", () => {

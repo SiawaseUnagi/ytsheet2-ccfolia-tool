@@ -30,12 +30,12 @@ for (const input of ['alert(1)', '2D*3D', '2D*2', '(2D+3)*2', 'SL/2', '1;2', '[3
 
 test('HP heal base below check; CL remains a parameter', () => {
   assert.deepEqual(target('ヒール', 'hpHeal').base, { dice: '3', fixed: '{CL}*3' });
-  assert.ok(prepared.text.includes('対象：\n({魔術判定ダイス}+{判定BD})D+{魔術判定}>=0 魔術判定\n(3)D+{CL}*3 HP回復量'));
+  assert.ok(prepared.text.includes('対象：\n({魔術判定ダイス}+{判定BD})D+{魔術判定}+{判定バフ}>=0 魔術判定\n(3)D+{CL}*3 HP回復量'));
 });
 test('MP healing resolves SL, independently from HP', () => assert.deepEqual(target('MP回復テスト', 'mpHeal').base, { dice: '2', fixed: '6' }));
 test('healing has no damage or hit buff variables', () => {
   const t = target('ヒール', 'hpHeal');
-  assert.doesNotMatch(renderRoll(t), /ダメBD|ダメバフ|命中BD/);
+  assert.doesNotMatch(renderRoll(t), /ダメBD|ダメバフ|命中BD|判定バフ/);
   assert.doesNotMatch(renderRoll(target('ヒール', 'check')), /命中BD/);
 });
 test('recovery buffs do not cross HP, MP, damage or HP setting', () => {

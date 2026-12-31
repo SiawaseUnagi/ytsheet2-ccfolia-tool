@@ -40,3 +40,13 @@ test("補正の短縮名を使い、同名スキルの回数や解除済みの�
   assert.ok(!variables(rows, []).includes(":WB=1"));
   assert.ok(!variables(["支援 1 1"], ["WB"]).includes("{WB}"));
 });
+
+test("判定バフは固定値として表示し、旧保存の式の部品には未定義の参照を足さない", () => {
+  const list = variables(["判定BD 1 0", "判定バフ -3 0"], ["判定バフ"]);
+  assert.equal(list[list.indexOf("{判定BD}D") + 1], "{判定バフ}");
+  assert.ok(!list.some((row) => /:判定バフ=|\{判定バフ\}D/.test(row)));
+  const checks = list.filter((row) => row.startsWith("(") && row.includes("{判定BD}"));
+  assert.equal(checks.length, 3);
+  assert.ok(checks.every((row) => row.endsWith("+{判定バフ}")));
+  assert.ok(variables(["判定BD 1 0"], []).every((row) => !row.includes("判定バフ")));
+});

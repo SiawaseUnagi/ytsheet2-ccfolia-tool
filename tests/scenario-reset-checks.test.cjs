@@ -21,7 +21,7 @@ test('scenario reset restores max HP/MP/Fate and existing usage counters', () =>
   assert.deepEqual(reset.trim().split('\n').slice(0, 3), [':HP=max', ':MP=max', ':フェイト=max']);
   assert.match(reset, /^:全判定テスト=max$/m);
   assert.doesNotMatch(reset, /^:(?:HP|MP|フェイト)=\d+$/m);
-  assert.doesNotMatch(reset, /^:(?:試験ポーション|判定BD|所持金)=/m);
+  assert.doesNotMatch(reset, /^:(?:試験ポーション|判定BD|判定バフ|所持金)=/m);
   const next = structuredClone(raw);
   next.hpTotal = '60'; next.mpTotal = '70'; next.fateTotal = '6';
   next.skill.find(s => s.name === '全判定テスト').lv = '2';
@@ -35,6 +35,10 @@ test('only the general 判定 block changes to >=? in both raw and prepared outp
     const general = section(text, '判定');
     assert.equal((general.match(/>=\? /g) ?? []).length, GENERAL_CHECKS.length);
     assert.doesNotMatch(general, />=0 /);
+    for (const line of text.split('\n').filter(line => line.includes('{判定BD}'))) {
+      assert.equal(line.split('{判定バフ}').length - 1, 1, line);
+      assert.match(line, /\)D\+.+\+\{判定バフ\}>=/, line);
+    }
     assert.match(section(text, 'リアクション'), />=0 回避判定/);
     assert.match(section(text, 'リアクション'), />=0 【精神】判定（リアクション）/);
     assert.match(section(text, 'メジャー'), />=0 命中判定/);
@@ -53,8 +57,8 @@ test('check modifier settings and legacy text parser preserve target identity an
   }));
   const state = { version: 1, choices, flags: [{key: mod.flag, name: 'WB', actual: 'WB'}] };
   const fresh = generateSessionBase(raw, url, true, state);
-  assert.match(section(fresh.fields.palette, 'リアクション'), /\{WB\}\*\(1\+2\)>=0 回避判定/);
-  assert.match(section(fresh.fields.palette, '判定'), /\{WB\}\*\(1\+2\)>=\? 回避判定/);
+  assert.match(section(fresh.fields.palette, 'リアクション'), /\{回避\}\+\{判定バフ\}\+\{WB\}\*\(1\+2\)>=0 回避判定/);
+  assert.match(section(fresh.fields.palette, '判定'), /\{回避\}\+\{判定バフ\}\+\{WB\}\*\(1\+2\)>=\? 回避判定/);
   assert.equal(fresh.calculation.choices.filter(c => c.checked).length, 2);
   const parsed = prepareCalculationPalette(parseYtsheet(raw, url), buildPalette(parseYtsheet(raw, url), {}).text);
   const oldCompatible = parsed.targets.find(t => t.title === '判定：回避判定');
@@ -64,9 +68,10 @@ test('check modifier settings and legacy text parser preserve target identity an
 
 function oldSnapshot(edit) {
   const generated = generateSessionBase(raw, url, true);
-  const old = generated.fields.palette.replaceAll('>=? ', '>=0 ')
+  const old = generated.fields.palette.replaceAll('+{判定バフ}', '').replaceAll('>=? ', '>=0 ')
     .replace(':HP=max\n:MP=max\n:フェイト=max\n', '');
-  const base = { ...generated.fields, palette: old };
+  const base = { ...generated.fields, palette: old,
+    statusEdit: generated.fields.statusEdit.replace('判定バフ\t0\t0\n', '') };
   return {
     key: generated.key, name: raw.characterName, url,
     savedAt: '2026-09-28T12:00:00.000Z', useFormula: true,
@@ -79,9 +84,11 @@ test('v1 resume keeps exact manual text, and explicit update merges new generate
   const saved = oldSnapshot(text => text + '\n独自の末尾コマンド');
   const opened = parseSaveFile(JSON.stringify(fileFor(saved))).current;
   assert.equal(opened.working.palette, saved.working.palette);
+  assert.doesNotMatch(opened.working.palette + opened.working.statusEdit, /判定バフ/);
   const update = planSessionUpdate(opened, structuredClone(raw));
   assert.deepEqual(update.conflicts, []);
-  assert.match(section(update.next.working.palette, '判定'), />=\? 【筋力】判定/);
+  assert.match(section(update.next.working.palette, '判定'), /\+\{判定バフ\}>=\? 【筋力】判定/);
+  assert.match(update.next.working.statusEdit, /^判定バフ\t0\t0$/m);
   assert.match(section(update.next.working.palette, 'シナリオ終了時リセット'), /^:HP=max\n:MP=max\n:フェイト=max/m);
   assert.ok(update.next.working.palette.endsWith('独自の末尾コマンド'));
   assert.equal(update.next.calculation.version, 1);

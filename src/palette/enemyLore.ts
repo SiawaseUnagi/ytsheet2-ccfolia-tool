@@ -30,16 +30,14 @@ export function enemyLoreCheck(skill: YtSkill): CheckFormula | undefined {
   if (!direct && !invokes && !abbreviated && checkFormula(skill.judge)?.judge !== lore + "判定")
     return;
 
-  const check = checkFormula(lore)!;
   // Preserve the sheet's identification dice and the adjustment over its base check.
   const ability =
     /エネミー識別(?:の?判定)?に使用する能力値を【(筋力|器用|敏捷|知力|感知|精神|幸運)】に変更/.exec(
       text,
     )?.[1] ?? (skill.name === "ボディブレイン" ? "筋力" : undefined);
-  if (ability && ability !== "知力") {
-    check.fixed += `-{知力判定}+{${ability}判定}`;
-    check.suffix += `（【${ability}】）`;
-  }
+  const adjustment = ability && ability !== "知力" ? `-{知力判定}+{${ability}判定}` : "";
+  const check = checkFormula(lore, 0, adjustment)!;
+  if (adjustment) check.suffix += `（【${ability}】）`;
   if (skill.name === "ヘルズサーチ") check.suffix += "（魔族は自動成功、それ以外は自動失敗）";
   return check;
 }

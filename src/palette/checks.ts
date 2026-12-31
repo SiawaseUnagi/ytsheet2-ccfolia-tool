@@ -14,7 +14,11 @@ const special = [
   "回避",
 ];
 export type CheckFormula = { dice: string; fixed: string; suffix: string; judge: string };
-export function checkFormula(input: string, spiritExtra = 0): CheckFormula | undefined {
+export function checkFormula(
+  input: string,
+  spiritExtra = 0,
+  fixedAdjustment = "",
+): CheckFormula | undefined {
   const name = input
     .replace(/[【】\s]/g, "")
     .replace(/[（(].*$/, "")
@@ -27,7 +31,8 @@ export function checkFormula(input: string, spiritExtra = 0): CheckFormula | und
   if (name === "回避") dice += "+{回避BD}";
   if (name === "精神") dice += "+{強心丹D}" + (spiritExtra ? `+${spiritExtra}` : "");
   const suffix = ability ? `【${name}】判定` : `${name}判定`;
-  return { dice, fixed: `{${key}}`, suffix, judge: suffix };
+  // Apply once to the roll. Attributes may themselves reference other parameters.
+  return { dice, fixed: `{${key}}${fixedAdjustment}+{判定バフ}`, suffix, judge: suffix };
 }
 export const renderCheck = (check: CheckFormula): string =>
   `(${check.dice})D+${check.fixed}>=0 ${check.suffix}`;

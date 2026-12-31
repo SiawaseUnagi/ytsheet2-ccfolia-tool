@@ -11,7 +11,7 @@ export function advanceCalculationBaseline(base: Fields, before: Fields, next: F
   };
 }
 
-export const GENERATOR_VERSION = "2026-12-ar2e-timing-6";
+export const GENERATOR_VERSION = "2026-12-ar2e-check-bonus-7";
 export function baselineNotice(version?: string): string[] {
   return version === GENERATOR_VERSION
     ? []

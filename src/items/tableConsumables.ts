@@ -1,4 +1,6 @@
 import { isOwnedGear } from "./ownedGear";
+import { RESERVED_FLAG_LABELS } from "../resources/labels";
+import { ABILITIES } from "../palette/checks";
 import { itemLines, inventoryRows } from "./tableRows";
 import { catalogItem, usesCatalog } from "../catalog/context";
 import {
@@ -239,12 +241,11 @@ export function readConsumableTable(raw: Record<string, unknown>): ConsumableTab
       continue;
     }
     const timings = readTimings(effect, !!record);
-    const reserved =
-      /^(HP|MP|フェイト|CL|initiative|強心丹D|筋力|器用|敏捷|知力|感知|精神|幸運|判定BD|命中BD|回避BD|ダメBD|ダメバフ|移動力|攻撃力|物理防御力|魔法防御力|携帯可能重量|所持金|EP)$/;
     if (
       !valid ||
       /[\s{}｛｝\\=＝,+\-/|<>:*\u0000-\u001f\u007f]/.test(label) ||
-      reserved.test(label) ||
+      RESERVED_FLAG_LABELS.has(label) ||
+      ABILITIES.some((ability) => ability === label) ||
       skillNames.has(label) ||
       !consuming ||
       !timings.length

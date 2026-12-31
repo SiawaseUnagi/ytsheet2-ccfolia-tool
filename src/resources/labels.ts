@@ -1,4 +1,12 @@
-export const NUMERIC_FLAGS = ["判定BD", "命中BD", "回避BD", "ダメBD", "ダメバフ", "強心丹D"];
+export const NUMERIC_FLAGS = [
+  "判定BD",
+  "判定バフ",
+  "命中BD",
+  "回避BD",
+  "ダメBD",
+  "ダメバフ",
+  "強心丹D",
+];
 export const CORE_STATUS_LABELS = [
   "HP",
   "MP",

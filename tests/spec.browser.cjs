@@ -158,6 +158,12 @@ const raw = {
       (await p.inputValue("#paramsEdit")).replace(/^回避\t.+$/m, "回避\t12"),
     );
     await waitFor("回避：12+2D≒19");
+    await p.fill(
+      "#statusEdit",
+      (await p.inputValue("#statusEdit")).replace(/^判定バフ\t0\t0$/m, "判定バフ\t-3\t0"),
+    );
+    await waitFor("回避：9+2D≒16");
+    assert.match(await spec(), /9\+4D≒23/);
     source = { ...raw, id: "other", characterName: "別の人" };
     await p.fill("#url", charURL.replace("specBrowser", "other"));
     await p.click("#gen");

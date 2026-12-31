@@ -20,7 +20,7 @@ for (const ability of ['筋力', '器用', '敏捷', '知力', '感知', '精神
     const target = prepared.targets.find(t => t.skillName === '判定試験' && t.kind === 'check');
     assert.ok(target);
     const expectedDice = `{${ability}判定ダイス}+{判定BD}` + (ability === '精神' ? '+{強心丹D}' : '');
-    assert.equal(renderRoll(target), `(${expectedDice})D+{${ability}判定}>=0 【${ability}】判定`);
+    assert.equal(renderRoll(target), `(${expectedDice})D+{${ability}判定}+{判定バフ}>=0 【${ability}】判定`);
     assert.ok(prepared.text.includes(renderRoll(target)));
     assert.equal(target.suffix, ability, 'source label stays stable for saved selections');
     assert.equal(targetKey(target), JSON.stringify(['skill', '判定試験', 'check', ability, ability]));
@@ -40,13 +40,13 @@ for (const judge of ['命中判定', '回避判定', '魔術判定', '呪歌判�
   test('non-ability check label is unchanged: ' + judge, () => {
     const prepared = prepare([skill(judge)]);
     const target = prepared.targets.find(t => t.skillName === '判定試験' && t.kind === 'check');
-    assert.ok(renderRoll(target).endsWith('>=0 ' + judge));
+    assert.ok(renderRoll(target).endsWith('+{判定バフ}>=0 ' + judge));
   });
 }
 test('First Aid output preserves declaration, target and arithmetic', () => {
   const firstAid = skill('器用', { name: 'ファーストエイド', effect: '難易度10の【器用】判定を行なう。対象の【HP】を1にする。' });
   const base = generateSessionBase(raw([firstAid]), url, true);
-  assert.ok(base.fields.palette.includes('対象：\n({器用判定ダイス}+{判定BD})D+{器用判定}>=0 【器用】判定'));
+  assert.ok(base.fields.palette.includes('対象：\n({器用判定ダイス}+{判定BD})D+{器用判定}+{判定バフ}>=0 【器用】判定'));
   assert.ok(base.fields.palette.includes('難易度10の【器用】判定を行なう。'));
   assert.ok(base.fields.palette.includes(' 判定：器用 対象：単体 射程：至近'));
   assert.equal(JSON.parse(characterJson(base.fields)).data.commands, base.fields.palette);
@@ -58,7 +58,7 @@ test('selected modifiers keep canonical display and legacy selection keys', () =
   const state = emptyCalculationState();
   state.choices.push({ target: JSON.stringify(['skill', '判定試験', 'check', '器用', '器用']), modifier: modifierKey(modifier, prepared.modifiers), checked: true, toggle: false });
   const selected = applyCalculationState(prepared, state);
-  const expected = '({器用判定ダイス}+{判定BD}+1)D+{器用判定}>=0 【器用】判定';
+  const expected = '({器用判定ダイス}+{判定BD}+1)D+{器用判定}+{判定バフ}>=0 【器用】判定';
   assert.ok(selected.text.includes(expected));
   const tracker = new TrackedPalette(selected.text, selected.ranges);
   const manual = selected.text.replace(expected, expected.replace('>=0', '>=10'));

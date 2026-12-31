@@ -19,7 +19,7 @@ const skill = (name, effect, changes = {}) => ({
   ...changes,
 });
 const make = (...skills) => parseYtsheet({ characterName: "識別テスト", skill: skills }, url);
-const lore = "({エネミー識別ダイス}+{判定BD})D+{エネミー識別}>=0 エネミー識別判定";
+const lore = "({エネミー識別ダイス}+{判定BD})D+{エネミー識別}+{判定バフ}>=0 エネミー識別判定";
 const inline = (prepared) =>
   prepared.targets.filter((t) => t.skillName && t.judge === "エネミー識別判定");
 
@@ -99,7 +99,7 @@ test("changing the ability for this roll retains the identification modifier and
   for (const raw of [palette, palette.text]) {
     const p = prepareCalculationPalette(sheet, raw);
     const t = inline(p).find((t) => t.skillName === "ボディブレイン");
-    assert.equal(t.base.fixed, "{エネミー識別}-{知力判定}+{筋力判定}");
+    assert.equal(t.base.fixed, "{エネミー識別}-{知力判定}+{筋力判定}+{判定バフ}");
     assert.ok(p.text.includes("魔族は自動成功、それ以外は自動失敗"));
     assert.ok(p.text.includes(":ボディブレイン-1"));
     const m = p.modifiers.find((m) => m.source === "補正");
@@ -118,7 +118,7 @@ test("changing the ability for this roll retains the identification modifier and
     });
     assert.ok(
       updated.text.includes(
-        "({エネミー識別ダイス}+{判定BD}+1)D+{エネミー識別}-{知力判定}+{筋力判定}>=0 エネミー識別判定",
+        "({エネミー識別ダイス}+{判定BD}+1)D+{エネミー識別}-{知力判定}+{筋力判定}+{判定バフ}>=0 エネミー識別判定",
       ),
     );
   }

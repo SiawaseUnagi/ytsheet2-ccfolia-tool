@@ -71,7 +71,7 @@ test('one initiative command combines quick heal and heal, leaving the regular m
  assert.equal(count(section(p.text,'シーン終了時リセット'),':クイックヒール=max'),1);
  for(const text of [ini,maj]){
   assert.equal(count(text,'(3)D+{CL}*3 HP回復量'),1);
-  assert.equal(count(text,'({魔術判定ダイス}+{判定BD})D+{魔術判定}>=0 魔術判定'),1);
+  assert.equal(count(text,'({魔術判定ダイス}+{判定BD})D+{魔術判定}+{判定バフ}>=0 魔術判定'),1);
  }
  assert.equal(count(p.text,'《ヒール》1を使用。'),2);assert.equal(count(p.text,'《クイックヒール》1を使用。'),1);
  assert.equal(new Set(p.ranges.map(r=>r.id)).size,p.ranges.length);
@@ -89,7 +89,7 @@ test('setup and initiative keep the same heal checks and rolls, with a separate 
  for(const timing of ['セットアップ','イニシアチブ','メジャー']){
   const block=section(p.text,timing);
   assert.equal(count(block,'《ヒール》1を使用。'),1);
-  assert.equal(count(block,'>=0 魔術判定'),1);
+  assert.equal(count(block,'+{判定バフ}>=0 魔術判定'),1);
   assert.equal(count(block,' HP回復量'),1);
   assert.deepEqual(mpCosts(block),[timing==='イニシアチブ'?':MP-11':':MP-6']);
   assert.equal(count(block,'\n'+areas),1);
