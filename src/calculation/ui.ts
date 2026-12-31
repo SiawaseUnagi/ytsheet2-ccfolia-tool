@@ -271,6 +271,17 @@ export function mountCalculationEditor(host: HTMLElement, prepared: PreparedPale
     palette.removeEventListener("input", onInput);
     palette.removeEventListener("change", onPaletteChange);
   }, {
+    // These ids belong to this rendering only. A restored palette is matched
+    // against the new generated ranges again, just like the correction editor.
+    getEditedIds: (): ReadonlySet<string> => {
+      tracker.observe(palette.value);
+      const edited = new Set<string>();
+      for (const range of tracker.ranges) {
+        if (range.edited || tracker.text.slice(range.start, range.end) !== range.expected)
+          edited.add(range.id);
+      }
+      return edited;
+    },
     getState: (): CalculationState => ({ version: 1, flags: [...bindings].filter(([key, value]) => value.actual !== undefined || value.name !== key || value.retired).map(([key, value]) => ({ key, ...value })), choices: snapshots.filter(s => s.checked || s.toggle !== defaultToggles.get(s.modifier)).map(s => ({ ...s })) }),
   });
 }

@@ -13,7 +13,10 @@ export const emptyCalculationState = (): CalculationState => ({
   flags: [],
   choices: [],
 });
-export type CalculationEditor = (() => void) & { getState: () => CalculationState };
+export type CalculationEditor = (() => void) & {
+  getState: () => CalculationState;
+  getEditedIds: () => ReadonlySet<string>;
+};
 export function targetKey(t: RollTarget): string {
   // These two general checks moved for display only. Keep the v1 resource keys.
   const title =

@@ -1,4 +1,5 @@
 import type { CalculationState } from "../calculation/sessionState";
+import type { SpecPrefs } from "../spec/types";
 
 export type Fields = { statusEdit: string; paramsEdit: string; palette: string; metadata: string };
 export type Snapshot = {
@@ -10,6 +11,7 @@ export type Snapshot = {
   generatorVersion?: string;
   raw: Record<string, unknown>;
   calculation: CalculationState;
+  spec?: SpecPrefs;
   base: Fields;
   working: Fields;
 };
@@ -111,7 +113,9 @@ function snapshot(value: unknown): value is Snapshot {
     !record(value.raw) ||
     !fields(value.base) ||
     !fields(value.working) ||
-    !calculation(value.calculation)
+    !calculation(value.calculation) ||
+    (value.spec !== undefined &&
+      (!record(value.spec) || !Object.values(value.spec).every((v) => str(v))))
   )
     return false;
   return value.key === assertSheetIdentity(value.raw, value.url as string);
@@ -148,9 +152,21 @@ export function serializeSaveFile(file: SaveFile): string {
   return text;
 }
 export const fingerprint = (
-  session: Pick<Snapshot, "key" | "useFormula" | "working" | "calculation">,
-): string =>
-  JSON.stringify([session.key, session.useFormula, session.working, session.calculation]);
+  session: Pick<Snapshot, "key" | "useFormula" | "working" | "calculation" | "spec">,
+): string => {
+  // A legacy save and an untouched summary are equivalent. Ignore key order
+  // when a selection is removed and then restored.
+  const spec = session.spec ?? {};
+  return JSON.stringify([
+    session.key,
+    session.useFormula,
+    session.working,
+    session.calculation,
+    Object.keys(spec)
+      .sort()
+      .map((key) => [key, spec[key]]),
+  ]);
+};
 
 export type SaveSummary = { key: string; name: string; savedAt: string };
 /** Writes one complete envelope atomically. Never clears other sites or other characters. */

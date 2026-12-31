@@ -432,6 +432,7 @@ export function mountSessionTools(bridge: SessionBridge): void {
     document.getElementById(id)?.addEventListener("input", changed);
   document.getElementById("calculationEditor")?.addEventListener("change", changed);
   document.getElementById("calculationEditor")?.addEventListener("click", changed);
+  document.addEventListener("ytsheet:spec-changed", changed);
   document.addEventListener("ytsheet:generated", () => {
     memoryFile = undefined;
     savedFingerprint = "";

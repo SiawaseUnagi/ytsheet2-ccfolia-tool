@@ -28,6 +28,7 @@ import { fetchYtsheetJson } from "./ytsheet/fetchYtsheet";
 import { characterJson, metadataOnly } from "./ccfolia/serialization";
 import { fingerprint, type Fields, type Snapshot } from "./session/model";
 import { switchParameterMode } from "./editor/parameterMode";
+import { specEditor } from "./spec/ui";
 
 mountMainView();
 
@@ -59,24 +60,30 @@ function isCurrentConsumableLabel(label: string): boolean {
 function ensureCorrectionFlag(requested: string, reuse: boolean, exact = false): string {
   const input = area("statusEdit"),
     statuses = parseStatusText(input.value);
-  const existing = new Set(statuses.map(s => s.label));
+  const existing = new Set(statuses.map((s) => s.label));
   const name = ensureFlag(
     statuses,
     parseParamsText(area("paramsEdit").value),
     requested,
-    label => (existing.has(label) && (!reuse || label !== requested)) ||
-      (activeSource?.generator.resourcePlan.some(row => row.label === label) ?? false),
+    (label) =>
+      (existing.has(label) && (!reuse || label !== requested)) ||
+      (activeSource?.generator.resourcePlan.some((row) => row.label === label) ?? false),
   );
   if (exact && name !== requested) return "";
-  if (!existing.has(name))
-    input.value += `${input.value.trim() ? "\n" : ""}${name}\t0\t0`;
+  if (!existing.has(name)) input.value += `${input.value.trim() ? "\n" : ""}${name}\t0\t0`;
   return name;
 }
 function removeCorrectionFlag(label: string, palette: string): boolean {
   const input = area("statusEdit");
-  const next = removeUnusedFlagStatus(input.value, area("paramsEdit").value, palette, label, name =>
-    BASE_STATUS_LABELS.includes(name) || name === "initiative" ||
-    (activeSource?.generator.resourcePlan.some(row => row.label === name) ?? false),
+  const next = removeUnusedFlagStatus(
+    input.value,
+    area("paramsEdit").value,
+    palette,
+    label,
+    (name) =>
+      BASE_STATUS_LABELS.includes(name) ||
+      name === "initiative" ||
+      (activeSource?.generator.resourcePlan.some((row) => row.label === name) ?? false),
   );
   if (next === undefined) return false;
   input.value = next;
@@ -95,7 +102,7 @@ function renameCorrectionFlag(previous: string, requested: string): string {
     (label) =>
       BASE_STATUS_LABELS.includes(label) ||
       label === "initiative" ||
-      (activeSource?.generator.resourcePlan.some(row => row.label === label) ?? false),
+      (activeSource?.generator.resourcePlan.some((row) => row.label === label) ?? false),
   );
   s.value = replaceStatusLabel(s.value, previous, name);
   p.value = replaceFlagReferences(p.value, previous, name);
@@ -111,6 +118,19 @@ function refreshVariableHelpers(): void {
   );
   area("vars").value = latestVars;
 }
+let specTimer: ReturnType<typeof setTimeout> | undefined;
+function refreshSpec(state = currentCalculation()): void {
+  clearTimeout(specTimer);
+  if (activeSource && disposeCalculationEditor)
+    specEditor.update(state, disposeCalculationEditor.getEditedIds());
+}
+for (const id of ["statusEdit", "paramsEdit", "palette"]) {
+  area(id).addEventListener("input", () => {
+    clearTimeout(specTimer);
+    specTimer = setTimeout(refreshSpec, 120);
+  });
+  area(id).addEventListener("change", () => refreshSpec());
+}
 function calculationChanged(): void {
   if (activeSource && disposeCalculationEditor) {
     const state = currentCalculation(),
@@ -125,6 +145,7 @@ function calculationChanged(): void {
       activeSource.canonical = next.fields;
       activeSource.calculationKey = key;
     }
+    refreshSpec(state);
   }
   // Keep the generated preview in sync. A manually edited JSON field remains
   // untouched until the user explicitly requests the normal copy operation.
@@ -178,6 +199,7 @@ export const sessionBridge = {
       useFormula: activeSource.useFormula,
       working: workingFields(),
       calculation: currentCalculation(),
+      spec: specEditor.snapshot(),
     });
   },
   capture(): Snapshot {
@@ -194,6 +216,7 @@ export const sessionBridge = {
       savedAt: new Date().toISOString(),
       generatorVersion: activeSource.generatorVersion,
       calculation: structuredClone(calculation),
+      spec: structuredClone(specEditor.snapshot()),
       base: structuredClone(base),
       working,
     };
@@ -241,6 +264,8 @@ export const sessionBridge = {
       },
       snapshot.calculation,
     );
+    specEditor.open(generator, structuredClone(snapshot.spec ?? {}));
+    refreshSpec();
     refreshVariableHelpers();
     document.getElementById("warn")!.textContent =
       [...base.warnings, ...baselineNotice(snapshot.generatorVersion)].join("\n") ||
@@ -297,32 +322,28 @@ export const sessionBridge = {
   const warn = document.getElementById("warn")!;
   if (
     latest &&
-    !window.confirm("再出力すると、手で編集した内容と補正の選択をリセットします。再出力しますか？")
+    !window.confirm(
+      "再出力すると、コマ・チャパレの手編集と補正の選択をリセットします。同じPCならスペックの設定と追記は残ります。別のPCを開く前に必要な編集を保存してください。再出力しますか？",
+    )
   )
     return;
   const button = document.getElementById("gen") as HTMLButtonElement;
   button.disabled = true;
   warn.textContent = "出力中...";
   try {
-    const before = JSON.stringify([
-      area("statusEdit").value,
-      area("paramsEdit").value,
-      area("palette").value,
-      area("outjson").value,
-      currentCalculation(),
-    ]);
-    await catalogReady();
-    const raw = await loadRawSheet();
-    if (
-      before !==
+    const edits = () =>
       JSON.stringify([
         area("statusEdit").value,
         area("paramsEdit").value,
         area("palette").value,
         area("outjson").value,
         currentCalculation(),
-      ])
-    ) {
+        specEditor.snapshot(),
+      ]);
+    const before = edits();
+    await catalogReady();
+    const raw = await loadRawSheet();
+    if (before !== edits()) {
       throw new Error("読み込み中に編集が変わったため、内容を保護して再出力を中止しました。");
     }
     const url =
@@ -369,6 +390,8 @@ export const sessionBridge = {
       calculation,
     );
     activeSource.calculationKey = JSON.stringify(disposeCalculationEditor.getState());
+    specEditor.open(generator);
+    refreshSpec();
     refreshVariableHelpers();
     const warnings = [...generated.warnings];
     if (prepared.reviews.length)
