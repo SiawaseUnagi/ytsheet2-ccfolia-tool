@@ -165,7 +165,13 @@ export function buildPalette(sheet: ParsedSheet, custom: CustomCommandMap): Pale
       : isEvasionCompanion(sheet.skills[root])
         ? evade
         : sections.get(mapTiming(sheet.skills[root].timing))!;
-    const stack: { index: number; timing?: string; path: number[] }[] = [{ index: root, path: [] }];
+    const stack: {
+      index: number;
+      timing?: string;
+      path: number[];
+      timingSource?: YtSkill;
+      selfOnly?: boolean;
+    }[] = [{ index: root, path: [] }];
     while (stack.length) {
       const entry = stack.pop()!,
         skill = sheet.skills[entry.index];
@@ -175,11 +181,22 @@ export function buildPalette(sheet: ParsedSheet, custom: CustomCommandMap): Pale
         );
         break;
       }
+      const copies = placement.alternates.get(entry.index) ?? [];
+      // In a mandatory pair, only the partner emits a row block. Its index
+      // still owns the check, effect rolls and shared modifier choices.
+      const joint =
+        !entry.timing &&
+        !isPreplay &&
+        copies.length > 0 &&
+        copies.every((copy) => copy.together) &&
+        /^(?:自動成功|なし|―|-)?$/.test(skill.judge.trim());
       if (isPreplay && preplaySkill(skill)) preplay.push(skill);
-      else {
+      else if (!joint) {
         const timing = entry.timing ?? (isEvasionCompanion(skill) ? "回避判定と同時" : undefined);
-        const effective = timing ? { ...skill, timing } : skill,
-          out = skillToLines(effective, custom),
+        const effective = timing
+            ? { ...skill, timing, ...(entry.selfOnly ? { target: "自身" } : {}) }
+            : skill,
+          out = skillToLines(effective, custom, entry.timingSource),
           passive = /パッシブ/.test(skill.timing);
         if (!out.usageLimit && /(シーン|シナリオ)[^。]*回/.test(normalizeEffect(skill.usage)))
           warnings.push(`《${skill.name}》：使用制限を読み取れませんでした。`);
@@ -208,7 +225,7 @@ export function buildPalette(sheet: ParsedSheet, custom: CustomCommandMap): Pale
       const path = [...entry.path, entry.index];
       stack.push(
         ...[
-          ...(placement.alternates.get(entry.index) ?? []).map((copy) => ({ ...copy, path })),
+          ...copies.map((copy) => ({ ...copy, path, timingSource: joint ? skill : undefined })),
           ...(placement.children.get(entry.index) ?? []).map((index) => ({ index, path })),
         ].reverse(),
       );

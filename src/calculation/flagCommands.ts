@@ -18,8 +18,11 @@ function declaredSkill(line: string): string | undefined {
 }
 function declarationMatches(line: string, modifier: Modifier): boolean {
   if (modifier.level !== undefined) {
-    if (declaredSkill(line) !== modifier.source) return false;
-    return !modifier.variantName || declaredVariant(line, modifier.source) === modifier.variantName;
+    const first = declaredSkill(line);
+    if (!first) return false;
+    const second = declaredVariant(line, first);
+    if (modifier.variantName) return first === modifier.source && second === modifier.variantName;
+    return first === modifier.source || second === modifier.source;
   }
   const used = line.indexOf("を使用。");
   if (used >= 0 && line.slice(0,used).includes("「"+modifier.source+"」の効果")) return true;

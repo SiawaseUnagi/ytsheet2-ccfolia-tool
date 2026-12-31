@@ -1,3 +1,5 @@
+import { existingIcon, showPortrait } from "./editor/portrait";
+import { withTokenIcon } from "./ccfolia/portrait";
 import { catalogReady, showMatches } from "./catalog/ui";
 import { SheetGenerator } from "./output/generator";
 import { mountMainView } from "./editor/view";
@@ -191,6 +193,13 @@ function workingFields(): Fields {
     metadata: metadataOnly(area("outjson").value || latest),
   };
 }
+function updatePortrait(icon?: string): void {
+  const fields = workingFields();
+  latest = characterJson({ ...fields, metadata: withTokenIcon(fields.metadata, icon) });
+  area("outjson").value = latest;
+  area("outjson").dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 export const sessionBridge = {
   currentFingerprint(): string | null {
     if (!activeSource || !latest) return null;
@@ -243,6 +252,7 @@ export const sessionBridge = {
       generatorVersion: snapshot.generatorVersion,
     };
     showMatches(base.sheet);
+    showPortrait(generator, !!JSON.parse(json).data.iconUrl, updatePortrait);
     latest = json;
     (document.getElementById("url") as HTMLInputElement).value = snapshot.url;
     area("json").value = "";
@@ -354,7 +364,10 @@ export const sessionBridge = {
     const generator = new SheetGenerator(raw, url),
       generated = generator.newOutput(useFormula);
     const { sheet, fields, prepared, calculation } = generated;
-    const json = characterJson(fields);
+    const icon = existingIcon(generator, activeSource, area("outjson").value);
+    const json = characterJson(
+      icon ? { ...fields, metadata: withTokenIcon(fields.metadata, icon) } : fields,
+    );
     // Build and validate the complete result before replacing the existing editor.
     disposeCalculationEditor?.();
     latest = json;
@@ -400,6 +413,7 @@ export const sessionBridge = {
       );
     warn.textContent = warnings.join("\n") || "OK";
     showMatches(sheet);
+    showPortrait(generator, !!icon, updatePortrait);
     document.dispatchEvent(new Event("ytsheet:generated"));
   } catch (error) {
     warn.textContent = `出力失敗: ${String(error)}`;

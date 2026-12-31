@@ -24,6 +24,9 @@ const hpBody='HP回復を行なう。使用者の【HP】を［6D］点回復す
 const talismanBody='取得時に属性からひとつ選択すること。マイナーアクション。使用者が行なう武器攻撃を、選択した属性の魔法ダメージに変更する。この効果はシーン終了まで持続する。消耗品。';
 const heal=sk('ヒール','対象の【HP】を[3D+CL×3]点回復する。','メジャー',1,'魔術判定','6');
 const quick=sk('クイックヒール','《ヒール》を同時に使用する。この効果により、《ヒール》がイニシアチブプロセスで使用可能となる。','イニシアチブ',1,'自動成功','5','シーン1回');
+const hands=sk('ハンズオブライトⅡ','取得条件あり。《ヒール》を同時に使用する。フェイトを1点消費。《ヒール》がセットアッププロセスで使用可能となる。','セットアッププロセス');
+const area=sk('ハンズオブライトⅢ','《ヒール》と同時に使用する。フェイトを1点消費。範囲変更の試験。','《ヒール》');
+const mpCosts=text=>text.split('\n').filter(line=>line.startsWith(':MP-'));
 const dance=sk('セイクリッドダンス','あらゆる判定に+1Dする。この効果はあなたがクリンナッププロセスごとに【MP】を5点消費し続ける限り、シーン終了まで持続する。','メジャー',2,'精神','6','シナリオSL回');
 const channel=sk('チャネリング','《セイクリッドダンス》と同時に使用する。この効果により、《セイクリッドダンス》がセットアッププロセスで使用可能となる。','セットアップ',1,'自動成功','6');
 const cover=sk('カバーリング','対象にカバーを行なう。','DRの直後',1,'自動成功','2');
@@ -57,20 +60,66 @@ for(const items of ['',item('試験薬','マイナー。'+hpBody)])test('one bla
  const p=buildPalette(make({items,skill:[sk('マイナー試験','効果の説明。','マイナー')]}),{}).text;
  assert.match(section(p,'マイナー'),/^マイナーアクション放棄。\n\n[^\n]/);
 });
-test('quick heal stays in initiative and heal remains major plus an initiative copy',()=>{
+test('one initiative command combines quick heal and heal, leaving the regular major action',()=>{
  const s=make({skill:[heal,quick]}),p=prepareCalculationPalette(s,buildPalette(s,{}).text);
  const ini=section(p.text,'イニシアチブ'),maj=section(p.text,'メジャー');
- assert.ok(ini.indexOf('《クイックヒール》1を使用。')<ini.indexOf('《ヒール》1を使用。'));
- assert.ok(ini.includes('イニシアチブプロセスで《ヒール》1を使用。'));assert.ok(maj.includes('メジャーアクションで《ヒール》1を使用。'));
- for(const text of [ini,maj]){assert.ok(text.includes(':MP-6'));assert.ok(text.includes('(3)D+{CL}*3 HP回復量'));assert.match(text,/\({魔術判定ダイス}\+{判定BD}\)D\+{魔術判定}>=0 魔術判定/);}
+ assert.match(ini,/^イニシアチブプロセスで《クイックヒール》1を使用。.*\\n《クイックヒール》と同時に《ヒール》1を使用。対象の【HP】/m);
+ assert.doesNotMatch(ini,/《ヒール》を同時に使用する。|イニシアチブプロセスで《ヒール》/);
+ assert.ok(maj.includes('メジャーアクションで《ヒール》1を使用。'));
+ assert.deepEqual(mpCosts(ini),[':MP-11']);assert.deepEqual(mpCosts(maj),[':MP-6']);
+ assert.equal(count(p.text,':クイックヒール-1'),1);assert.equal(count(ini,':クイックヒール-1'),1);
+ assert.equal(count(section(p.text,'シーン終了時リセット'),':クイックヒール=max'),1);
+ for(const text of [ini,maj]){
+  assert.equal(count(text,'(3)D+{CL}*3 HP回復量'),1);
+  assert.equal(count(text,'({魔術判定ダイス}+{判定BD})D+{魔術判定}>=0 魔術判定'),1);
+ }
  assert.equal(count(p.text,'《ヒール》1を使用。'),2);assert.equal(count(p.text,'《クイックヒール》1を使用。'),1);
  assert.equal(new Set(p.ranges.map(r=>r.id)).size,p.ranges.length);
+});
+test('setup and initiative keep the same heal checks and rolls, with a separate optional area skill',()=>{
+ const s=make({skill:[hands,quick,area,heal,sk('回復強化','HP回復の効果に+[SL×3]する。','パッシブ',2)]});
+ const built=buildPalette(s,{}), p=prepareCalculationPalette(s,built);
+ const legacy=prepareCalculationPalette(s,built.text);
+ assert.equal(legacy.text,p.text);
+ assert.deepEqual(legacy.targets.map(targetKey),p.targets.map(targetKey));
+ const setup=section(p.text,'セットアップ');
+ assert.match(setup,/^セットアッププロセスで《ハンズオブライトⅡ》1を使用。.*フェイトを1点消費。.*\\n《ハンズオブライトⅡ》と同時に《ヒール》1を使用。対象の【HP】/m);
+ assert.doesNotMatch(setup,/《ヒール》を同時に使用する。|セットアッププロセスで《ヒール》/);
+ const areas='《ヒール》と同時に《ハンズオブライトⅢ》1を使用。';
+ for(const timing of ['セットアップ','イニシアチブ','メジャー']){
+  const block=section(p.text,timing);
+  assert.equal(count(block,'《ヒール》1を使用。'),1);
+  assert.equal(count(block,'>=0 魔術判定'),1);
+  assert.equal(count(block,' HP回復量'),1);
+  assert.deepEqual(mpCosts(block),[timing==='イニシアチブ'?':MP-11':':MP-6']);
+  assert.equal(count(block,'\n'+areas),1);
+  const [main,optional]=block.split(areas);
+  assert.ok(main.includes(' HP回復量'));
+  assert.equal(count(main,':フェイト-1'),timing==='セットアップ'?1:0);
+  assert.equal(count(optional,':フェイト-1'),1);
+ }
+ for(const kind of ['check','hpHeal']){
+  const targets=p.targets.filter(t=>t.kind===kind&&t.skillName==='ヒール');
+  assert.equal(targets.length,3);
+  assert.equal(new Set(targets.map(targetKey)).size,1);
+  assert.equal(groupCalculationTargets(targets,p.modifiers).length,1);
+ }
+ const m=p.modifiers.find(m=>m.source==='回復強化'), t=p.targets.find(t=>t.kind==='hpHeal');
+ const state=emptyCalculationState();
+ state.choices.push({target:targetKey(t),modifier:modifierKey(m,p.modifiers),checked:true,toggle:false});
+ const selected=applyCalculationState(p,state);
+ assert.equal(count(selected.text,'(3)D+{CL}*3+(3*2) HP回復量'),3);
+ const restored=locateSavedRanges(selected,selected.text+'\n追記');
+ assert.ok(restored.ranges.filter(r=>r.id.startsWith('skill-')).every(r=>!r.edited));
 });
 test('channel/dance stays in two timings; ordinary cover/move is moved only once',()=>{
  const s=make({skill:[dance,channel,move,cover]}),p=prepareCalculationPalette(s,buildPalette(s,{}).text).text;
  const setup=section(p,'セットアップ'),major=section(p,'メジャー'),dr=section(p,'DR直後');
  assert.ok(setup.indexOf('《チャネリング》1を使用。')<setup.indexOf('《セイクリッドダンス》2を使用。'));
- assert.ok(setup.includes('セットアッププロセスで《セイクリッドダンス》2を使用。'));assert.ok(major.includes('《セイクリッドダンス》2を使用。'));
+ assert.match(setup,/セットアッププロセスで《チャネリング》1を使用。.*\\n《チャネリング》と同時に《セイクリッドダンス》2を使用。/);
+ assert.doesNotMatch(setup,/《セイクリッドダンス》と同時に使用する。/);
+ assert.deepEqual(mpCosts(setup),[':MP-12']);assert.ok(major.includes('《セイクリッドダンス》2を使用。'));
+ assert.equal(count(setup,':セイクリッドダンス-1'),1);assert.equal(count(major,':セイクリッドダンス-1'),1);
  assert.ok(dr.indexOf('《カバーリング》1を使用。')<dr.indexOf('《カバームーブ》2を使用。'));
  assert.equal(count(p,'《カバームーブ》2を使用。'),1);assert.equal(count(section(p,'シナリオ終了時リセット'),':セイクリッドダンス=max'),1);
  const status=buildStatus(s,{});assert.equal(status.filter(x=>x.label==='セイクリッドダンス').length,1);
@@ -110,4 +159,26 @@ test('save/update retains shared choices and updates both recovery formulas afte
  const old={key:b.key,name:b.sheet.name,raw:r,url,useFormula:true,savedAt:new Date().toISOString(),calculation:state,base:b.fields,working:{...b.fields,palette:b.fields.palette+'\n自由な追記'}};
  const saved=parseSaveFile(JSON.stringify(fileFor(old))).current,nextRaw=structuredClone(r);nextRaw.skill[2].lv=3;nextRaw.hpTotal='45';
  const plan=planSessionUpdate(saved,nextRaw);assert.equal(plan.conflicts.length,0);assert.equal(count(plan.next.working.palette,'(3)D+{CL}*3+(3*3) HP回復量'),2);assert.ok(plan.next.working.palette.endsWith('自由な追記'));
+});
+test('a timing choice charges only the chosen pair, sharing its switch and restoring the ordinary target',()=>{
+ const s=make({skill:[
+  sk('早業','《雨》か《風》を同時に使用する。《雨》《風》がムーブで使用できる。ただし、この《雨》《風》は「対象：自身」となる。','ムーブ',1,'自動成功','2','シーン1回'),
+  sk('雨','命中判定に+1Dする。','メジャー',1,'自動成功','4'),
+  sk('風','試験。','メジャー',1,'自動成功','6')
+ ]});
+ const text=buildPalette(s,{}).text, move=section(text,'ムーブ'),major=section(text,'メジャー');
+ assert.equal(count(move,'《早業》1を使用。'),2);
+ assert.match(move,/\\n《早業》と同時に《雨》1を使用。.*\n:MP-6\n:早業-1/);
+ assert.match(move,/\\n《早業》と同時に《風》1を使用。.*\n:MP-8\n:早業-1/);
+ assert.doesNotMatch(move,/《雨》か《風》を同時に使用する。|\n対象：/);
+ assert.equal(count(major,'\n対象：'),2);
+ assert.equal(count(text,':早業=max'),1);
+ const {ensureFlagCommands,removeFlagCommands}=load('calculation/flagCommands');
+ const mods=[{modifier:{level:1,source:'雨',effect:''},flag:'雨補正'}];
+ const t=new TrackedPalette(text,[]);
+ ensureFlagCommands(t,mods);
+ assert.equal(count(t.text,':雨補正=1'),2);
+ assert.match(section(t.text,'ムーブ'),/:MP-6\n:早業-1\n:雨補正=1/);
+ removeFlagCommands(t,mods);
+ assert.equal(t.text,text);
 });

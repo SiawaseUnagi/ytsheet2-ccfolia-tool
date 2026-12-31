@@ -1,3 +1,5 @@
+import { sheetPortrait } from "../ytsheet/portrait";
+import { withTokenIcon } from "../ccfolia/portrait";
 import { hasFlagReferences } from "../calculation/flagCleanup";
 import { splitRow } from "../editor/rows";
 import { GENERATOR_VERSION } from "./baseline";
@@ -77,6 +79,22 @@ export function planSessionUpdate(
   const previous = parseYtsheet(old.raw, old.url),
     current = fresh.sheet;
   const changes: string[] = [];
+  const previousImage = sheetPortrait(old.raw, old.url);
+  const nextImage = sheetPortrait(raw, old.url);
+  if (previousImage?.url !== nextImage?.url || previousImage?.hidden !== nextImage?.hidden) {
+    changes.push(nextImage ? "キャラシの立ち絵が変わりました。" : "キャラシの立ち絵がなくなりました。");
+    if (JSON.parse(meta.text).data.iconUrl) {
+      const id = "コマ情報:立ち絵";
+      conflicts.push({
+        id,
+        field: "コマの立ち絵",
+        before: "ココフォリアで登録した画像を使用中",
+        local: "今の立ち絵を残す",
+        incoming: "コマの画像設定を外す。新しい画像はココフォリアで登録してください。",
+      });
+      if (choices[id] === "incoming") meta.text = withTokenIcon(meta.text);
+    }
+  }
   if (old.generatorVersion !== GENERATOR_VERSION)
     changes.push("ツールの生成形式を更新します。手編集と重なる部分は、残す内容を選んでください。");
   for (const [label, a, b] of [

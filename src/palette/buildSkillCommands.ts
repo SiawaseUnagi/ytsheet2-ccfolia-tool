@@ -1,3 +1,4 @@
+import { samePartner, sentences, timingReferences } from "./timingReferences";
 import { checkFormula, renderCheck, type CheckFormula } from "./checks";
 import { enemyLoreCheck } from "./enemyLore";
 import { resourceCommands } from "./skillResources";
@@ -50,44 +51,7 @@ function displayedEffect(skill: YtSkill): string {
   return skill.displayEffect ?? (hasText(skill.effect) ? skill.effect : "");
 }
 
-const compact = (s: string) => s.normalize("NFKC").replace(/\s/g, "").replace(/〜/g, "~");
-function samePartner(reference: string, name: string): boolean {
-  const ref = compact(reference),
-    actual = compact(name);
-  if (ref === actual) return true;
-  if (!ref.endsWith(":~~")) return false;
-  return actual === ref.slice(0, -3) || actual.startsWith(ref.slice(0, -2));
-}
-
-// Keep quoted effects and parenthetical examples whole, even when they contain periods.
-function sentences(effect: string): string[] {
-  const parts: string[] = [];
-  let depth = 0,
-    start = 0;
-  for (let i = 0; i < effect.length; i++) {
-    const ch = effect[i];
-    if ("「『（(".includes(ch)) depth++;
-    else if (depth && "」』）)".includes(ch)) depth--;
-    if (depth === 0 && ch === "。") {
-      parts.push(effect.slice(start, i + 1));
-      start = i + 1;
-    }
-  }
-  if (start < effect.length) parts.push(effect.slice(start));
-  return parts;
-}
-
-// Only a complete affirmative sentence can repeat the declaration. A qualifier,
-// another skill, a prohibition or an instruction inside a quote must survive.
-function timingReferences(sentence: string): string[] {
-  const match =
-    /^(《[^《》]+》(?:(?:や|か|または|もしくは)《[^《》]+》)*)(?:(?:の使用)?と|を)同時に使用(?:する)?。?$/.exec(
-      compact(sentence),
-    );
-  return match ? [...sentence.matchAll(/《([^》]+)》/g)].map((m) => m[1].trim()) : [];
-}
-
-function declaration(skill: YtSkill, pairedWith?: string): string {
+function declaration(skill: YtSkill, pairedWith?: string, following?: string): string {
   let timing = pairedWith ? "《" + pairedWith + "》" : skill.timing.trim();
   const effect = displayedEffect(skill);
   const parts = sentences(effect);
@@ -96,9 +60,9 @@ function declaration(skill: YtSkill, pairedWith?: string): string {
     const names = new Set(refs.flat());
     if (names.size === 1) timing = "《" + [...names][0] + "》";
   }
-  const partner = /^《([^《》]+)》$/.exec(timing)?.[1];
+  const partner = following ?? /^《([^《》]+)》$/.exec(timing)?.[1];
   const body = parts.filter((_, i) => {
-    if (!partner || (!pairedWith && refs[i].length !== 1)) return true;
+    if (!partner || (!pairedWith && !following && refs[i].length !== 1)) return true;
     return !refs[i].some((name) => samePartner(name, partner));
   });
   const prefix = timingPhrase(timing);
@@ -107,7 +71,13 @@ function declaration(skill: YtSkill, pairedWith?: string): string {
     .trim();
 }
 
-function castDeclaration(skill: YtSkill): string {
+function castDeclaration(skill: YtSkill, timingSource?: YtSkill): string {
+  if (timingSource) {
+    return [
+      declaration(timingSource, undefined, skill.name),
+      declaration(skill, timingSource.name),
+    ].join("\\n");
+  }
   if (!skill.variant) return declaration(skill);
   const { original, via } = skill.variant;
   // One palette command, two chat lines. Only the resolved variant generates
@@ -140,7 +110,7 @@ function judgementCommand(skill: YtSkill): string | null {
   return `2D>=0 ${judge}`;
 }
 
-export function skillToLines(skill: YtSkill, custom: CustomCommandMap) {
+export function skillToLines(skill: YtSkill, custom: CustomCommandMap, timingSource?: YtSkill) {
   const lines: string[] = [];
   const resets: { scope: "scene" | "scenario"; line: string }[] = [];
   const c = custom[skill.name];
@@ -151,13 +121,17 @@ export function skillToLines(skill: YtSkill, custom: CustomCommandMap) {
   if (isPassive) {
     lines.push(passiveLine(skill));
   } else {
-    const via = skill.variant?.via;
-    lines.push(castDeclaration(skill));
-    if (c?.use?.length) lines.push(...c.use);
-    else lines.push(...resourceCommands(skill));
+    const via = timingSource ?? skill.variant?.via;
+    lines.push(castDeclaration(skill, timingSource));
+    // Keep costs in declaration order. Combine like resources across the two
+    // skills, never count either usage limit as an MP debit.
+    const costs = (source: YtSkill) => {
+      const use = custom[source.name]?.use;
+      return use?.length ? use : resourceCommands(source);
+    };
+    lines.push(...costs(timingSource ?? skill));
     if (via) {
-      const costs = custom[via.name]?.use ?? resourceCommands(via);
-      for (const command of costs) {
+      for (const command of costs(timingSource ? skill : via)) {
         const debit = /^:(MP|フェイト|HP|所持金|EP)-(\d+)$/.exec(command);
         const i = debit
           ? lines.findIndex((l) => new RegExp("^:" + debit[1] + "-[0-9]+$").test(l))
@@ -166,6 +140,7 @@ export function skillToLines(skill: YtSkill, custom: CustomCommandMap) {
           lines[i] = `:${debit[1]}-${Number(lines[i].split("-")[1]) + Number(debit[2])}`;
         else lines.push(command);
       }
+      for (const line of custom[via.name]?.reset ?? []) resets.push({ scope: "scene", line });
       const uses = detectUsageLimit(via);
       if (uses && !custom[via.name]?.use) {
         const label = via.usesLabel ?? via.name;

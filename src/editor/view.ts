@@ -46,6 +46,7 @@ export function mountMainView(): void {
   </div>
 </section>
 <div id="tokenPanel" role="tabpanel" aria-labelledby="tokenTab">
+<section id="portraitPanel" aria-label="コマの立ち絵" hidden></section>
 <details id='characterJsonDetails' style='margin:16px 0'><summary>ココフォリアJSON（内容を確認・直接編集するときに開く）</summary><textarea id='outjson' rows='16' style='width:100%;box-sizing:border-box'></textarea></details>
 <h3>ステータス（ラベル / 現在値 / 最大値）</h3><textarea id='statusEdit' rows='10' style='width:100%;box-sizing:border-box'></textarea>
 <h3>パラメータ（ラベル / 値）</h3><textarea id='paramsEdit' rows='12' style='width:100%;box-sizing:border-box'></textarea>
